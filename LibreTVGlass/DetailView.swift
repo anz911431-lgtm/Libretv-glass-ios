@@ -1,0 +1,189 @@
+import SwiftUI
+
+struct DetailView: View {
+    @EnvironmentObject private var store: AppStore
+    @EnvironmentObject private var settings: SettingsStore
+
+    @State var item: VideoItem
+    @State private var selectedLineIndex = 0
+    @State private var loadingDetail = false
+    @State private var playContext: PlayContext? = nil
+
+    private var selectedLine: PlayLine? {
+        item.lines.indices.contains(selectedLineIndex) ? item.lines[selectedLineIndex] : item.lines.first
+    }
+
+    var body: some View {
+        ZStack {
+            NatureBackground()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    headerCard
+                    if item.lines.count > 1 {
+                        linePicker
+                    }
+                    episodeSection
+                    if !item.content.isEmpty {
+                        introCard
+                    }
+                }
+                .padding(16)
+                .padding(.bottom, 30)
+            }
+        }
+        .navigationTitle(item.name)
+        .navigationBarTitleDisplayMode(.inline)
+        .task {
+            await refreshDetailIfNeeded()
+            await probeHostsIfNeeded()
+        }
+        .fullScreenCover(item: $playContext) { ctx in
+            PlayerView(context: ctx)
+        }
+    }
+
+    private var headerCard: some View {
+        HStack(alignment: .top, spacing: 14) {
+            PosterImage(urlString: item.posterURL, cornerRadius: settings.radius * 0.6)
+                .frame(width: 118)
+            VStack(alignment: .leading, spacing: 7) {
+                Text(item.name)
+                    .font(.system(size: 20 * settings.fontScale, weight: .bold, design: .rounded))
+                if !item.subtitle.isEmpty {
+                    Text(item.subtitle)
+                        .font(.system(size: 13 * settings.fontScale))
+                        .foregroundStyle(.secondary)
+                }
+                if !item.actor.isEmpty {
+                    Text("主演：\(item.actor)")
+                        .font(.system(size: 12.5 * settings.fontScale))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
+                if !item.director.isEmpty {
+                    Text("导演：\(item.director)")
+                        .font(.system(size: 12.5 * settings.fontScale))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Text("来源：\(item.sourceName)")
+                    .font(.system(size: 12 * settings.fontScale))
+                    .foregroundStyle(settings.accent)
+                HStack(spacing: 10) {
+                    Button {
+                        if let line = selectedLine, !line.episodes.isEmpty {
+                            playContext = PlayContext(item: item, line: line, episodeIndex: 0)
+                        }
+                    } label: {
+                        Label("播放", systemImage: "play.fill")
+                    }
+                    .buttonStyle(GlassButtonStyle(prominent: true))
+                    .disabled(selectedLine == nil)
+
+                    Button {
+                        store.toggleFavorite(item)
+                    } label: {
+                        Image(systemName: store.isFavorite(item) ? "heart.fill" : "heart")
+                    }
+                    .buttonStyle(GlassButtonStyle())
+                }
+                .padding(.top, 4)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(16)
+        .glassCard()
+    }
+
+    private var linePicker: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionTitle(text: "播放线路")
+            ScrollView(.horizontal, showsIndicators: false) {
+                GlassSegmented(
+                    options: item.lines.enumerated().map { (value: $0.offset, label: $0.element.name) },
+                    selection: $selectedLineIndex
+                )
+            }
+        }
+    }
+
+    private var episodeSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                SectionTitle(text: "选集")
+                if loadingDetail {
+                    ProgressView().scaleEffect(0.8)
+                }
+                Spacer()
+                if let line = selectedLine {
+                    Text("共 \(line.episodes.count) 集")
+                        .font(.system(size: 12.5 * settings.fontScale))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            if let line = selectedLine {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4),
+                          spacing: 10) {
+                    ForEach(Array(line.episodes.enumerated()), id: \.offset) { index, episode in
+                        Button {
+                            playContext = PlayContext(item: item, line: line, episodeIndex: index)
+                        } label: {
+                            VStack(spacing: 3) {
+                                Text(episode.name)
+                                    .font(.system(size: 13 * settings.fontScale, weight: .medium))
+                                    .lineLimit(1)
+                                if let entry = store.historyEntry(for: episode.url),
+                                   entry.progress > 0.02, entry.progress < 0.98 {
+                                    ProgressView(value: entry.progress)
+                                        .tint(settings.accent)
+                                        .scaleEffect(y: 0.6)
+                                }
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 11)
+                            .padding(.horizontal, 4)
+                            .glassCard(interactive: true)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            } else {
+                EmptyStateView(icon: "play.slash",
+                               title: "暂无播放地址",
+                               message: "该源未返回可播放的选集信息，换个源或稍后再试。")
+            }
+        }
+    }
+
+    private var introCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionTitle(text: "简介")
+            Text(item.content)
+                .font(.system(size: 14 * settings.fontScale))
+                .foregroundStyle(.primary.opacity(0.85))
+                .lineSpacing(5)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .glassCard()
+    }
+
+    /// 打开详情时探测播放列表，收集分片/密钥 CDN 域名供小火箭分流规则
+    private func probeHostsIfNeeded() async {
+        guard settings.probePlaylist,
+              let episode = item.lines.first?.episodes.first else { return }
+        let result = await PlaylistProbe.probe(urlString: episode.url)
+        store.addDiscoveredHosts(result.hosts)
+    }
+
+    /// 列表接口有时不带选集，进详情时按 id 补拉一次
+    private func refreshDetailIfNeeded() async {
+        guard item.lines.isEmpty, let source = store.source(by: item.sourceID) else { return }
+        loadingDetail = true
+        defer { loadingDetail = false }
+        if let detailed = try? await CMSClient().detail(source: source, vodID: item.vodID),
+           !detailed.lines.isEmpty {
+            item = detailed
+        }
+    }
+}

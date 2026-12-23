@@ -1,0 +1,265 @@
+import SwiftUI
+
+struct SourcesView: View {
+    @EnvironmentObject private var store: AppStore
+    @EnvironmentObject private var settings: SettingsStore
+
+    @State private var editingSource: MediaSource? = nil
+    @State private var showingAdd = false
+    @State private var testingID: UUID? = nil
+
+    var body: some View {
+        ZStack {
+            NatureBackground()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text("填入你有权使用的 Apple CMS V10 接口地址，形如 https://example.com/api.php/provide/vod/ 。本 App 不内置任何影视源。")
+                        .font(.system(size: 13 * settings.fontScale))
+                        .foregroundStyle(.secondary)
+
+                    if store.sources.isEmpty {
+                        EmptyStateView(icon: "antenna.radiowaves.left.and.right",
+                                       title: "还没有源",
+                                       message: "点右上角 + 添加第一个接口。")
+                    } else {
+                        ForEach(store.sources) { source in
+                            sourceRow(source)
+                        }
+                    }
+
+                    Button {
+                        showingAdd = true
+                    } label: {
+                        Label("添加影视源", systemImage: "plus.circle.fill")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(GlassButtonStyle(prominent: true))
+                }
+                .padding(16)
+                .padding(.bottom, 96)
+            }
+        }
+        .navigationTitle("源管理")
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    showingAdd = true
+                } label: {
+                    Image(systemName: "plus")
+                }
+            }
+        }
+        .sheet(isPresented: $showingAdd) {
+            SourceEditView(source: nil)
+        }
+        .sheet(item: $editingSource) { source in
+            SourceEditView(source: source)
+        }
+    }
+
+    private func sourceRow(_ source: MediaSource) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                Circle()
+                    .fill(statusColor(source))
+                    .frame(width: 10, height: 10)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(source.name)
+                        .font(.system(size: 15.5 * settings.fontScale, weight: .semibold))
+                    Text(source.apiURL)
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    if let message = source.lastCheckMessage {
+                        Text(message)
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(source.lastCheckOK == true ? settings.accent : .orange)
+                            .lineLimit(2)
+                    }
+                }
+                Spacer()
+                GlassToggle(isOn: Binding(
+                    get: { source.enabled },
+                    set: { newValue in
+                        var updated = source
+                        updated.enabled = newValue
+                        store.updateSource(updated)
+                    }
+                ))
+            }
+            HStack(spacing: 10) {
+                Button {
+                    Task { await test(source) }
+                } label: {
+                    if testingID == source.id {
+                        ProgressView().scaleEffect(0.85)
+                    } else {
+                        Label("测活", systemImage: "waveform.path.ecg")
+                    }
+                }
+                .buttonStyle(GlassButtonStyle())
+                .disabled(testingID != nil)
+
+                Button {
+                    editingSource = source
+                } label: {
+                    Label("编辑", systemImage: "pencil")
+                }
+                .buttonStyle(GlassButtonStyle())
+
+                Spacer()
+
+                Button(role: .destructive) {
+                    store.deleteSource(source)
+                } label: {
+                    Image(systemName: "trash")
+                }
+                .buttonStyle(GlassButtonStyle())
+            }
+        }
+        .padding(14)
+        .glassCard()
+        .opacity(source.enabled ? 1 : 0.55)
+    }
+
+    private func statusColor(_ source: MediaSource) -> Color {
+        guard source.enabled else { return .gray }
+        switch source.lastCheckOK {
+        case .some(true): return .green
+        case .some(false): return .orange
+        case .none: return .gray.opacity(0.6)
+        }
+    }
+
+    private func test(_ source: MediaSource) async {
+        testingID = source.id
+        defer { testingID = nil }
+        let result = await CMSClient().test(source: source)
+        var updated = source
+        updated.lastCheckedAt = Date()
+        updated.lastCheckOK = result.ok
+        updated.lastCheckMessage = result.message
+        store.updateSource(updated)
+    }
+}
+
+struct SourceEditView: View {
+    @EnvironmentObject private var store: AppStore
+    @EnvironmentObject private var settings: SettingsStore
+    @Environment(\.dismiss) private var dismiss
+
+    var source: MediaSource?
+    @State private var name = ""
+    @State private var apiURL = ""
+    @State private var testing = false
+    @State private var testMessage: String? = nil
+    @State private var testOK: Bool? = nil
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                NatureBackground()
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        field(title: "源名称", placeholder: "例如：我的影视源", text: $name)
+                        field(title: "接口地址（Apple CMS V10）",
+                              placeholder: "https://example.com/api.php/provide/vod/",
+                              text: $apiURL, isURL: true)
+                        if let testMessage {
+                            Label(testMessage,
+                                  systemImage: testOK == true ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                                .font(.system(size: 13.5))
+                                .foregroundStyle(testOK == true ? settings.accent : .orange)
+                        }
+                        HStack(spacing: 12) {
+                            Button {
+                                Task { await runTest() }
+                            } label: {
+                                if testing {
+                                    ProgressView()
+                                } else {
+                                    Text("测试连接")
+                                }
+                            }
+                            .buttonStyle(GlassButtonStyle())
+                            .disabled(!isValid || testing)
+
+                            Button(source == nil ? "添加" : "保存") {
+                                save()
+                            }
+                            .buttonStyle(GlassButtonStyle(prominent: true))
+                            .disabled(!isValid)
+                        }
+                        Text("提示：接口地址通常以 /api.php/provide/vod/ 结尾。请只添加你有权使用的接口。")
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(18)
+                }
+            }
+            .navigationTitle(source == nil ? "添加源" : "编辑源")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { dismiss() }
+                }
+            }
+            .onAppear {
+                if let source {
+                    name = source.name
+                    apiURL = source.apiURL
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private var isValid: Bool {
+        let trimmedName = name.trimmingCharacters(in: .whitespaces)
+        let trimmedURL = apiURL.trimmingCharacters(in: .whitespaces)
+        return !trimmedName.isEmpty
+            && (trimmedURL.hasPrefix("http://") || trimmedURL.hasPrefix("https://"))
+            && URL(string: trimmedURL) != nil
+    }
+
+    private func field(title: String, placeholder: String,
+                       text: Binding<String>, isURL: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(.system(size: 14 * settings.fontScale, weight: .semibold))
+            TextField(placeholder, text: text)
+                .textInputAutocapitalization(isURL ? .never : .words)
+                .autocorrectionDisabled(isURL)
+                .keyboardType(isURL ? .URL : .default)
+                .padding(13)
+                .background(.ultraThinMaterial,
+                            in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+    }
+
+    private func runTest() async {
+        testing = true
+        testMessage = nil
+        defer { testing = false }
+        let probe = MediaSource(name: name, apiURL: apiURL.trimmingCharacters(in: .whitespaces))
+        let result = await CMSClient().test(source: probe)
+        testOK = result.ok
+        testMessage = result.message
+    }
+
+    private func save() {
+        let trimmedName = name.trimmingCharacters(in: .whitespaces)
+        var trimmedURL = apiURL.trimmingCharacters(in: .whitespaces)
+        if !trimmedURL.hasSuffix("/") && !trimmedURL.contains("?") {
+            trimmedURL += "/"
+        }
+        if var existing = source {
+            existing.name = trimmedName
+            existing.apiURL = trimmedURL
+            store.updateSource(existing)
+        } else {
+            store.addSource(name: trimmedName, apiURL: trimmedURL)
+        }
+        dismiss()
+    }
+}

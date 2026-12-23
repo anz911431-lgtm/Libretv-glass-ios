@@ -1,0 +1,327 @@
+import SwiftUI
+
+// MARK: - 首页：最新更新 + 分类浏览
+
+struct HomeView: View {
+    @EnvironmentObject private var store: AppStore
+    @EnvironmentObject private var settings: SettingsStore
+
+    @State private var items: [VideoItem] = []
+    @State private var categories: [CategoryItem] = []
+    @State private var selectedCategory: String? = nil
+    @State private var loading = false
+    @State private var errorText: String? = nil
+    @State private var page = 1
+    @State private var canLoadMore = true
+
+    var body: some View {
+        ZStack {
+            NatureBackground()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    header
+                    if store.enabledSources.isEmpty {
+                        EmptyStateView(
+                            icon: "antenna.radiowaves.left.and.right",
+                            title: "还没有影视源",
+                            message: "到「我的 → 源管理」添加你有权使用的 Apple CMS 接口，添加后这里会显示最新更新。"
+                        )
+                    } else {
+                        if settings.showCategories, !categories.isEmpty {
+                            categoryBar
+                        }
+                        if let errorText, items.isEmpty {
+                            EmptyStateView(icon: "wifi.exclamationmark",
+                                           title: "加载失败",
+                                           message: errorText)
+                        }
+                        VideoGrid(items: items)
+                        if loading {
+                            HStack { Spacer(); ProgressView(); Spacer() }
+                                .padding(.vertical, 10)
+                        } else if canLoadMore, !items.isEmpty {
+                            Button("加载更多") {
+                                Task { await loadMore() }
+                            }
+                            .buttonStyle(GlassButtonStyle())
+                            .frame(maxWidth: .infinity)
+                        }
+                    }
+                }
+                .padding(CGFloat(settings.pagePadding))
+                .padding(.bottom, 96)
+            }
+            .refreshable { await reload() }
+        }
+        .navigationTitle("LibreTV Glass")
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                NavigationLink {
+                    GuideView()
+                } label: {
+                    Image(systemName: "book")
+                }
+                .accessibilityLabel("使用说明")
+            }
+        }
+        .task(id: store.enabledSources.map { $0.id }) {
+            await reload()
+        }
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("林间放映室")
+                .font(.system(size: 28 * settings.fontScale, weight: .bold, design: .rounded))
+            Text(store.enabledSources.isEmpty
+                 ? "添加影视源后开始观看"
+                 : "来自 \(store.enabledSources.count) 个源的最新更新")
+                .font(.system(size: 13.5 * settings.fontScale))
+                .foregroundStyle(.secondary)
+        }
+        .padding(.top, 4)
+    }
+
+    private var categoryBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                categoryChip(id: nil, name: "最新")
+                ForEach(categories) { category in
+                    categoryChip(id: category.id, name: category.name)
+                }
+            }
+            .padding(.vertical, 2)
+        }
+    }
+
+    private func categoryChip(id: String?, name: String) -> some View {
+        Button {
+            selectedCategory = id
+            Task { await reload() }
+        } label: {
+            Text(name)
+                .font(.system(size: 13.5 * settings.fontScale,
+                              weight: selectedCategory == id ? .bold : .regular))
+                .foregroundStyle(selectedCategory == id ? Color.white : Color.primary.opacity(0.8))
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(
+                    Capsule().fill(selectedCategory == id
+                                   ? AnyShapeStyle(settings.accent)
+                                   : AnyShapeStyle(.ultraThinMaterial))
+                )
+                .overlay(Capsule().stroke(Color.white.opacity(0.4), lineWidth: 0.5))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func reload() async {
+        guard let source = store.enabledSources.first else {
+            items = []
+            categories = []
+            return
+        }
+        loading = true
+        errorText = nil
+        page = 1
+        canLoadMore = true
+        defer { loading = false }
+        let client = CMSClient(timeout: settings.requestTimeout)
+        if categories.isEmpty {
+            categories = (try? await client.categories(source: source)) ?? []
+        }
+        do {
+            // 首页聚合所有启用源的最新一页，同名去重
+            var merged: [VideoItem] = []
+            var seen = Set<String>()
+            var firstError: String? = nil
+            let sourcesToLoad = settings.homeAggregateAll
+                ? store.enabledSources
+                : Array(store.enabledSources.prefix(1))
+            for src in sourcesToLoad {
+                do {
+                    let list = try await client.latest(source: src,
+                                                       categoryID: selectedCategory,
+                                                       page: 1)
+                    for item in list where !seen.contains(item.name) {
+                        seen.insert(item.name)
+                        merged.append(item)
+                    }
+                } catch {
+                    if firstError == nil { firstError = "\(src.name)：\(error.localizedDescription)" }
+                }
+            }
+            items = sortedItems(merged)
+            if merged.isEmpty { errorText = firstError ?? "源站暂无数据" }
+        }
+    }
+
+    private func loadMore() async {
+        guard !loading else { return }
+        loading = true
+        defer { loading = false }
+        page += 1
+        let client = CMSClient(timeout: settings.requestTimeout)
+        var added = 0
+        var seen = Set(items.map { $0.name })
+        for src in store.enabledSources {
+            if let list = try? await client.latest(source: src,
+                                                   categoryID: selectedCategory,
+                                                   page: page) {
+                for item in list where !seen.contains(item.name) {
+                    seen.insert(item.name)
+                    items.append(item)
+                    added += 1
+                }
+            }
+        }
+        if added == 0 { canLoadMore = false }
+    }
+
+    private func sortedItems(_ list: [VideoItem]) -> [VideoItem] {
+        switch settings.homeSort {
+        case .sourceOrder: return list
+        case .nameAZ: return list.sorted { $0.name < $1.name }
+        case .yearDesc: return list.sorted { $0.year > $1.year }
+        }
+    }
+}
+
+// MARK: - 跨源聚合搜索
+
+struct SearchView: View {
+    @EnvironmentObject private var store: AppStore
+    @EnvironmentObject private var settings: SettingsStore
+
+    @State private var keyword = ""
+    @State private var results: [VideoItem] = []
+    @State private var searching = false
+    @State private var report: [String] = []
+    @State private var hasSearched = false
+
+    var body: some View {
+        ZStack {
+            NatureBackground()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    searchBar
+                    if store.enabledSources.isEmpty {
+                        EmptyStateView(icon: "antenna.radiowaves.left.and.right",
+                                       title: "还没有影视源",
+                                       message: "先到「我的 → 源管理」添加接口，再回来搜索。")
+                    } else if searching {
+                        HStack(spacing: 10) {
+                            ProgressView()
+                            Text("正在 \(store.enabledSources.count) 个源中搜索…")
+                                .font(.system(size: 14 * settings.fontScale))
+                                .foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 30)
+                    } else if hasSearched && results.isEmpty {
+                        EmptyStateView(icon: "magnifyingglass",
+                                       title: "没有找到",
+                                       message: report.isEmpty
+                                           ? "换个关键词试试。"
+                                           : report.joined(separator: "\n"))
+                    } else {
+                        if !report.isEmpty {
+                            Text(report.joined(separator: " · "))
+                                .font(.system(size: 12 * settings.fontScale))
+                                .foregroundStyle(.secondary)
+                        }
+                        VideoGrid(items: results)
+                    }
+                    DirectPlayView()
+                }
+                .padding(CGFloat(settings.pagePadding))
+                .padding(.bottom, 96)
+            }
+        }
+        .navigationTitle("搜索")
+    }
+
+    private var searchBar: some View {
+        HStack(spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .foregroundStyle(.secondary)
+                TextField("搜片名、演员…", text: $keyword)
+                    .submitLabel(.search)
+                    .onSubmit { Task { await search() } }
+                if !keyword.isEmpty {
+                    Button {
+                        keyword = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .glassCard(interactive: true)
+
+            Button("搜索") {
+                Task { await search() }
+            }
+            .buttonStyle(GlassButtonStyle(prominent: true))
+            .disabled(keyword.trimmingCharacters(in: .whitespaces).isEmpty || searching)
+        }
+    }
+
+    private func search() async {
+        let trimmed = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        searching = true
+        hasSearched = true
+        results = []
+        report = []
+        defer { searching = false }
+
+        let client = CMSClient(timeout: settings.searchTimeout)
+        let sources = store.enabledSources
+        // 并发跨源搜索
+        let outcomes = await withTaskGroup(of: (String, [VideoItem], String?).self) { group in
+            for source in sources {
+                group.addTask {
+                    do {
+                        let list = try await client.search(source: source, keyword: trimmed)
+                        return (source.name, list, nil)
+                    } catch {
+                        return (source.name, [], error.localizedDescription)
+                    }
+                }
+            }
+            var collected: [(String, [VideoItem], String?)] = []
+            for await outcome in group {
+                collected.append(outcome)
+            }
+            return collected
+        }
+
+        var merged: [VideoItem] = []
+        var seen = Set<String>()
+        var lines: [String] = []
+        // 保持源的原始顺序展示报告
+        for source in sources {
+            guard let outcome = outcomes.first(where: { $0.0 == source.name }) else { continue }
+            if let error = outcome.2 {
+                lines.append("\(source.name) 失败")
+                _ = error
+            } else {
+                lines.append("\(source.name) \(outcome.1.count) 条")
+                for item in outcome.1 {
+                    let key = item.name + "|" + item.year
+                    if !settings.searchDedupe || !seen.contains(key) {
+                        seen.insert(key)
+                        merged.append(item)
+                    }
+                }
+            }
+        }
+        results = merged
+        report = lines
+    }
+}
