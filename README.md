@@ -7,6 +7,12 @@
 极度个性化设置：主题色、背景风格、玻璃透明度、柔光模糊、圆角、字体大小、
 海报列数、默认倍速、自动连播、深色模式等，全部持久化并实时生效。
 
+**v1.1.7 一键更新通道：** 工作流构建后自动发布 GitHub Release
+（IPA + altstore.json 订阅源）。在 SideStore/AltStore 添加订阅源
+`https://github.com/anz911431-lgtm/Libretv-glass-ios/releases/latest/download/altstore.json`
+即可像正常 App 一样点更新、自动重签覆盖安装。App「我的」页新增
+「检查更新」，发现新版可直达 SideStore 更新或打开发布页。
+
 **v1.1.6 与 GitHub 仓库版合并：** 仓库 main 是 v1.1.1 快照，
 GitHub Copilot 的两个修复 PR（#1/#2，saveProgress 命名冲突）
 未合并；本版已吸收 PR #2 的四处运行时修复（探测结果过期守卫、

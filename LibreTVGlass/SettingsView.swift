@@ -422,6 +422,14 @@ struct SettingsView: View {
 struct MineView: View {
     @EnvironmentObject private var store: AppStore
     @EnvironmentObject private var settings: SettingsStore
+    @Environment(\.openURL) private var openURL
+    @State private var checkingUpdate = false
+    @State private var updateMessage: String? = nil
+    @State private var latestVersion: String? = nil
+
+    private var currentVersion: String {
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
+    }
 
     var body: some View {
         ZStack {
@@ -467,6 +475,8 @@ struct MineView: View {
                     }
                     .buttonStyle(.plain)
 
+                    updateCard
+
                     DirectPlayView()
 
                     Text("LibreTV Glass · 本地收藏与历史只保存在你的手机上。本 App 不内置任何影视源，请只添加你有权使用的接口。")
@@ -479,6 +489,93 @@ struct MineView: View {
             }
         }
         .navigationTitle("我的")
+    }
+
+    private var updateCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 14) {
+                Image(systemName: "arrow.triangle.2.circlepath")
+                    .font(.system(size: 19))
+                    .foregroundStyle(.white)
+                    .frame(width: 42, height: 42)
+                    .background(
+                        RoundedRectangle(cornerRadius: 13, style: .continuous)
+                            .fill(LinearGradient(colors: [settings.accent.opacity(0.75), settings.accent],
+                                                 startPoint: .topLeading, endPoint: .bottomTrailing))
+                    )
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("检查更新")
+                        .font(.system(size: 16 * settings.fontScale, weight: .semibold))
+                    Text(updateMessage ?? "当前版本 v\(currentVersion)")
+                        .font(.system(size: 12.5 * settings.fontScale))
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                if checkingUpdate {
+                    ProgressView()
+                } else {
+                    Button("检查") { Task { await checkForUpdate() } }
+                        .buttonStyle(GlassButtonStyle(prominent: true))
+                }
+            }
+            if let latestVersion, latestVersion != currentVersion {
+                HStack(spacing: 10) {
+                    Button("在 SideStore 更新") {
+                        let source = "https://github.com/anz911431-lgtm/Libretv-glass-ios/releases/latest/download/altstore.json"
+                        if let encoded = source.addingPercentEncoding(withAllowedCharacters: .alphanumerics),
+                           let url = URL(string: "sidestore://source?url=\(encoded)") {
+                            openURL(url)
+                        }
+                    }
+                    .buttonStyle(GlassButtonStyle(prominent: true))
+                    Button("打开发布页") {
+                        if let url = URL(string: "https://github.com/anz911431-lgtm/Libretv-glass-ios/releases/latest") {
+                            openURL(url)
+                        }
+                    }
+                    .buttonStyle(GlassButtonStyle())
+                }
+            }
+        }
+        .padding(15)
+        .glassCard()
+    }
+
+    private func checkForUpdate() async {
+        checkingUpdate = true
+        defer { checkingUpdate = false }
+        guard let url = URL(string: "https://api.github.com/repos/anz911431-lgtm/Libretv-glass-ios/releases/latest") else { return }
+        var request = URLRequest(url: url)
+        request.setValue("LibreTVGlass", forHTTPHeaderField: "User-Agent")
+        request.timeoutInterval = 12
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse, http.statusCode == 200,
+                  let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let tag = json["tag_name"] as? String else {
+                updateMessage = "暂时查不到新版（仓库需公开且已发布 Release）"
+                return
+            }
+            let latest = tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
+            latestVersion = latest
+            updateMessage = Self.isNewer(latest, than: currentVersion)
+                ? "发现新版 v\(latest)，当前 v\(currentVersion)"
+                : "已是最新版 v\(currentVersion)"
+            if !Self.isNewer(latest, than: currentVersion) { latestVersion = nil }
+        } catch {
+            updateMessage = "检查失败：\(error.localizedDescription)"
+        }
+    }
+
+    private static func isNewer(_ a: String, than b: String) -> Bool {
+        let pa = a.split(separator: ".").map { Int($0) ?? 0 }
+        let pb = b.split(separator: ".").map { Int($0) ?? 0 }
+        for i in 0..<max(pa.count, pb.count) {
+            let x = i < pa.count ? pa[i] : 0
+            let y = i < pb.count ? pb[i] : 0
+            if x != y { return x > y }
+        }
+        return false
     }
 
     private var statsCard: some View {
