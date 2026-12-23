@@ -70,6 +70,7 @@ struct PlayerView: View {
     @State private var isPlaying = false
     @State private var longPressing = false
     @State private var qualityNote: String? = nil
+    @State private var playlistProbeGeneration = 0
 
     private let rates: [Double] = [0.75, 1.0, 1.25, 1.5, 2.0, 3.0]
 
@@ -89,7 +90,10 @@ struct PlayerView: View {
             rate = settings.defaultRate
             startPlayback()
         }
-        .onDisappear { teardown(shouldSaveProgress: true) }
+        .onDisappear {
+            playlistProbeGeneration += 1
+            teardown(shouldSaveProgress: true)
+        }
     }
 
     // MARK: 视频区（比例模式）
@@ -408,6 +412,8 @@ struct PlayerView: View {
     // MARK: 播放控制
 
     private func startPlayback() {
+        playlistProbeGeneration += 1
+        let probeGeneration = playlistProbeGeneration
         teardown(shouldSaveProgress: true)
         loadError = nil
         qualityNote = nil
@@ -424,6 +430,9 @@ struct PlayerView: View {
             Task {
                 let result = await PlaylistProbe.probe(urlString: episode.url)
                 await MainActor.run {
+                    guard probeGeneration == playlistProbeGeneration,
+                          context.episode?.url == episode.url,
+                          settings.probePlaylist else { return }
                     store.addDiscoveredHosts(result.hosts)
                     variants = result.variants
                     if result.isMaster {

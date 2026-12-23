@@ -82,6 +82,12 @@ struct HomeView: View {
         .padding(.top, 4)
     }
 
+    private var sourcesToLoad: [MediaSource] {
+        settings.homeAggregateAll
+            ? store.enabledSources
+            : Array(store.enabledSources.prefix(1))
+    }
+
     private var categoryBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
@@ -116,7 +122,7 @@ struct HomeView: View {
     }
 
     private func reload() async {
-        guard let source = store.enabledSources.first else {
+        guard let source = sourcesToLoad.first else {
             items = []
             categories = []
             return
@@ -135,9 +141,6 @@ struct HomeView: View {
             var merged: [VideoItem] = []
             var seen = Set<String>()
             var firstError: String? = nil
-            let sourcesToLoad = settings.homeAggregateAll
-                ? store.enabledSources
-                : Array(store.enabledSources.prefix(1))
             for src in sourcesToLoad {
                 do {
                     let list = try await client.latest(source: src,
@@ -164,7 +167,7 @@ struct HomeView: View {
         let client = CMSClient(timeout: settings.requestTimeout)
         var added = 0
         var seen = Set(items.map { $0.name })
-        for src in store.enabledSources {
+        for src in sourcesToLoad {
             if let list = try? await client.latest(source: src,
                                                    categoryID: selectedCategory,
                                                    page: page) {
@@ -198,6 +201,7 @@ struct SearchView: View {
     @State private var searching = false
     @State private var report: [String] = []
     @State private var hasSearched = false
+    @State private var searchGeneration = 0
 
     var body: some View {
         ZStack {
@@ -274,39 +278,46 @@ struct SearchView: View {
     private func search() async {
         let trimmed = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
+        searchGeneration += 1
+        let generation = searchGeneration
         searching = true
         hasSearched = true
         results = []
         report = []
-        defer { searching = false }
+        defer {
+            if generation == searchGeneration {
+                searching = false
+            }
+        }
 
         let client = CMSClient(timeout: settings.searchTimeout)
         let sources = store.enabledSources
         // 并发跨源搜索
-        let outcomes = await withTaskGroup(of: (String, [VideoItem], String?).self) { group in
+        let outcomes = await withTaskGroup(of: (UUID, [VideoItem], String?).self) { group in
             for source in sources {
                 group.addTask {
                     do {
                         let list = try await client.search(source: source, keyword: trimmed)
-                        return (source.name, list, nil)
+                        return (source.id, list, nil)
                     } catch {
-                        return (source.name, [], error.localizedDescription)
+                        return (source.id, [], error.localizedDescription)
                     }
                 }
             }
-            var collected: [(String, [VideoItem], String?)] = []
+            var collected: [(UUID, [VideoItem], String?)] = []
             for await outcome in group {
                 collected.append(outcome)
             }
             return collected
         }
+        guard generation == searchGeneration else { return }
 
         var merged: [VideoItem] = []
         var seen = Set<String>()
         var lines: [String] = []
         // 保持源的原始顺序展示报告
         for source in sources {
-            guard let outcome = outcomes.first(where: { $0.0 == source.name }) else { continue }
+            guard let outcome = outcomes.first(where: { $0.0 == source.id }) else { continue }
             if let error = outcome.2 {
                 lines.append("\(source.name) 失败")
                 _ = error
