@@ -89,7 +89,7 @@ struct PlayerView: View {
             rate = settings.defaultRate
             startPlayback()
         }
-        .onDisappear { teardown(saveProgress: true) }
+        .onDisappear { teardown(shouldSaveProgress: true) }
     }
 
     // MARK: 视频区（比例模式）
@@ -408,7 +408,7 @@ struct PlayerView: View {
     // MARK: 播放控制
 
     private func startPlayback() {
-        teardown(saveProgress: true)
+        teardown(shouldSaveProgress: true)
         loadError = nil
         qualityNote = nil
         variants = []
@@ -509,7 +509,7 @@ struct PlayerView: View {
         qualityNote = "源站 \(variants.count) 档（\(variants.map { $0.label }.joined(separator: "/"))），当前选 \(chosen.label)。"
         guard chosen.url != activeVariantURL else { return }
         let position = player.currentTime().seconds
-        teardown(saveProgress: false)
+        teardown(shouldSaveProgress: false)
         beginPlaying(urlString: chosen.url, resume: false,
                      seekTo: position.isFinite ? position : nil)
     }
@@ -567,8 +567,8 @@ struct PlayerView: View {
         )
     }
 
-    private func teardown(saveProgress: Bool) {
-        if saveProgress, let player {
+    private func teardown(shouldSaveProgress: Bool) {
+        if shouldSaveProgress, let player {
             saveProgress(at: player.currentTime().seconds)
         }
         if let timeObserver, let player {
