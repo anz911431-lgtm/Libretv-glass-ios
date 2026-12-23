@@ -35,6 +35,7 @@ struct DetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task {
             await refreshDetailIfNeeded()
+            selectFirstPlayableLineIfNeeded()
             await probeHostsIfNeeded()
         }
         .fullScreenCover(item: $playContext) { ctx in
@@ -100,9 +101,19 @@ struct DetailView: View {
             SectionTitle(text: "播放线路")
             ScrollView(.horizontal, showsIndicators: false) {
                 GlassSegmented(
-                    options: item.lines.enumerated().map { (value: $0.offset, label: $0.element.name) },
+                    options: item.lines.enumerated().map { index, line in
+                        (value: index,
+                         label: PlaybackURLClassifier.isWebPageLine(line)
+                             ? "\(line.name)（网页页）" : line.name)
+                    },
                     selection: $selectedLineIndex
                 )
+            }
+            let webLines = item.lines.filter { PlaybackURLClassifier.isWebPageLine($0) }
+            if !webLines.isEmpty {
+                Text("标「网页页」的线路是网页播放页地址（如 /share/ 类），App 内播不了，播放时会自动跳过换其他线路。")
+                    .font(.system(size: 12 * settings.fontScale))
+                    .foregroundStyle(.secondary)
             }
         }
     }
@@ -132,6 +143,11 @@ struct DetailView: View {
                                 Text(episode.name)
                                     .font(.system(size: 13 * settings.fontScale, weight: .medium))
                                     .lineLimit(1)
+                                if PlaybackURLClassifier.isWebPage(episode.url) {
+                                    Text("网页页")
+                                        .font(.system(size: 10 * settings.fontScale))
+                                        .foregroundStyle(.orange)
+                                }
                                 if let entry = store.historyEntry(for: episode.url),
                                    entry.progress > 0.02, entry.progress < 0.98 {
                                     ProgressView(value: entry.progress)
@@ -168,10 +184,24 @@ struct DetailView: View {
         .glassCard()
     }
 
+    /// 当前选中的是网页播放页线路时，默认切到第一条可播线路
+    private func selectFirstPlayableLineIfNeeded() {
+        guard let current = selectedLine,
+              PlaybackURLClassifier.isWebPageLine(current),
+              let index = item.lines.firstIndex(where: {
+                  !PlaybackURLClassifier.isWebPageLine($0)
+              }) else { return }
+        selectedLineIndex = index
+    }
+
     /// 打开详情时探测播放列表，收集分片/密钥 CDN 域名供小火箭分流规则
+    /// （用首个可播集，跳过网页播放页地址）
     private func probeHostsIfNeeded() async {
         guard settings.probePlaylist,
-              let episode = item.lines.first?.episodes.first else { return }
+              let episode = item.lines
+                  .flatMap({ $0.episodes })
+                  .first(where: { !PlaybackURLClassifier.isWebPage($0.url) })
+        else { return }
         let result = await PlaylistProbe.probe(urlString: episode.url)
         store.addDiscoveredHosts(result.hosts)
     }

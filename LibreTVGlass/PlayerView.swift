@@ -70,6 +70,27 @@ struct PlayerView: View {
     @State private var isPlaying = false
     @State private var longPressing = false
     @State private var qualityNote: String? = nil
+    // v1.1.2 播放诊断 / 自动换线
+    @State private var statusObservation: NSKeyValueObservation? = nil
+    @State private var timeControlObservation: NSKeyValueObservation? = nil
+    @State private var stalledObserver: NSObjectProtocol? = nil
+    @State private var isBuffering = false
+    @State private var failedObserver: NSObjectProtocol? = nil
+    @State private var watchdogTask: Task<Void, Never>? = nil
+    @State private var triedLineNames: Set<String> = []
+    @State private var triedHTTPSUpgrade = false
+    @State private var currentAttemptURL: String? = nil
+    @State private var failureHandledForAttempt = false
+    @State private var switchNote: String? = nil
+    @State private var preservedPosition: Double = 0
+    @State private var diagnosis: PlaybackDiagnosis? = nil
+    @State private var diagnosisForItemID: String? = nil
+    @State private var diagnosing = false
+    @State private var copiedRule: String? = nil
+    @State private var crossSourceCandidates: [VideoItem] = []
+    @State private var crossSourceSearching = false
+    @State private var crossSourceMessage: String? = nil
+    @State private var playlistProbeGeneration = 0
 
     private let rates: [Double] = [0.75, 1.0, 1.25, 1.5, 2.0, 3.0]
 
@@ -79,7 +100,11 @@ struct PlayerView: View {
                 Color.black.ignoresSafeArea()
                 VStack(spacing: 0) {
                     header
-                    videoArea(windowSize: windowGeo.size)
+                    if player == nil, loadError != nil {
+                        diagnosisPanel
+                    } else {
+                        videoArea(windowSize: windowGeo.size)
+                    }
                     controls
                     episodeList
                 }
@@ -89,7 +114,10 @@ struct PlayerView: View {
             rate = settings.defaultRate
             startPlayback()
         }
-        .onDisappear { teardown(saveProgress: true) }
+        .onDisappear {
+            playlistProbeGeneration += 1
+            teardown(saveProgress: true)
+        }
     }
 
     // MARK: 视频区（比例模式）
@@ -113,6 +141,19 @@ struct PlayerView: View {
                         longPressing = pressing
                         player.rate = pressing ? Float(settings.longPressRate) : Float(rate)
                     }, perform: {})
+                if isBuffering {
+                    VStack(spacing: 10) {
+                        ProgressView().tint(.white)
+                        Text("正在连接播放源…")
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(Color.white.opacity(0.8))
+                    }
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 14)
+                    .background(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .fill(Color.black.opacity(0.55)))
+                    .allowsHitTesting(false)
+                }
                 if settings.showQualityBadge {
                     VStack {
                         HStack {
@@ -196,6 +237,153 @@ struct PlayerView: View {
         return parts.joined(separator: " · ")
     }
 
+
+    // MARK: 播放诊断面板（v1.1.2：全部线路失败时出现）
+
+    private var diagnosisPanel: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 10) {
+                    Image(systemName: "stethoscope")
+                        .font(.system(size: 22))
+                        .foregroundStyle(.orange)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("播放诊断")
+                            .font(.system(size: 17, weight: .bold))
+                            .foregroundStyle(.white)
+                        Text(loadError ?? "播放失败")
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(Color.white.opacity(0.75))
+                    }
+                    Spacer()
+                }
+                if let switchNote {
+                    Text(switchNote)
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(Color.orange.opacity(0.9))
+                }
+                if diagnosing {
+                    HStack(spacing: 10) {
+                        ProgressView().tint(.white)
+                        Text("正在提取这部片全部集数与每条线路首尾集的分片/密钥域名…")
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(Color.white.opacity(0.75))
+                    }
+                } else if let diagnosis {
+                    diagnosisContent(diagnosis)
+                }
+                HStack(spacing: 10) {
+                    Button("已加好规则，重试播放") {
+                        startPlayback(resumePosition: preservedPosition)
+                    }
+                    .buttonStyle(GlassButtonStyle(prominent: true))
+                    Button(crossSourceSearching ? "正在换源搜索…" : "换源搜同名片同集续播") {
+                        searchCrossSource()
+                    }
+                    .buttonStyle(GlassButtonStyle())
+                    .disabled(crossSourceSearching)
+                }
+                if let crossSourceMessage {
+                    Text(crossSourceMessage)
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(Color.white.opacity(0.75))
+                }
+                ForEach(crossSourceCandidates) { candidate in
+                    Button {
+                        switchToCrossSource(candidate)
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: "arrow.triangle.2.circlepath")
+                                .foregroundStyle(settings.accent)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(candidate.name)
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(.white)
+                                    .lineLimit(1)
+                                Text("来源：\(candidate.sourceName)\(candidate.lines.isEmpty ? "" : " · \(candidate.lines.count) 条线路")")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(Color.white.opacity(0.65))
+                                    .lineLimit(1)
+                            }
+                            Spacer()
+                            Text("同集续播")
+                                .font(.system(size: 12.5, weight: .semibold))
+                                .foregroundStyle(settings.accent)
+                        }
+                        .padding(12)
+                        .background(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .fill(Color.white.opacity(0.10)))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(16)
+        }
+        .frame(maxHeight: 460)
+        .background(Color.white.opacity(0.06))
+    }
+
+    @ViewBuilder
+    private func diagnosisContent(_ diagnosis: PlaybackDiagnosis) -> some View {
+        Text("这部片共涉及 \(diagnosis.hosts.count) 个域名（深探了 \(diagnosis.probedPlaylists) 条播放列表：每条线路首集+尾集）。")
+            .font(.system(size: 12.5))
+            .foregroundStyle(Color.white.opacity(0.75))
+        if diagnosis.unreachablePlaylists > 0 {
+            Text("其中 \(diagnosis.unreachablePlaylists) 条播放列表连不上，多为小火箭分流没覆盖下面的域名，或源站拒绝代理出口。")
+                .font(.system(size: 12.5))
+                .foregroundStyle(Color.orange.opacity(0.9))
+        }
+        if !diagnosis.webPageLines.isEmpty {
+            Text("网页播放页线路（已跳过）：\(diagnosis.webPageLines.joined(separator: "、"))")
+                .font(.system(size: 12.5))
+                .foregroundStyle(Color.white.opacity(0.75))
+        }
+        if diagnosis.missingRules.isEmpty {
+            Text("这部片的域名已在 App 的直连清单里。若小火箭里还没加，按下面全部规则逐条核对补加（放规则列表最上面、FINAL 之前，全局路由选「配置」）：")
+                .font(.system(size: 12.5))
+                .foregroundStyle(Color.white.opacity(0.75))
+            ruleRows(diagnosis.allRules)
+        } else {
+            Text("下面 \(diagnosis.missingRules.count) 条还没进直连清单，逐条复制加进小火箭（放规则列表最上面、FINAL 之前，全局路由选「配置」），加好后点「已加好规则，重试播放」：")
+                .font(.system(size: 12.5))
+                .foregroundStyle(Color.white.opacity(0.85))
+            ruleRows(diagnosis.missingRules)
+            Button(copiedRule == "__missing__" ? "已复制全部缺失规则" : "复制全部缺失规则") {
+                UIPasteboard.general.string = diagnosis.missingRules.joined(separator: "\n")
+                copiedRule = "__missing__"
+            }
+            .font(.system(size: 12.5, weight: .semibold))
+            .foregroundStyle(settings.accent)
+            .buttonStyle(.plain)
+        }
+    }
+
+    private func ruleRows(_ rules: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(rules, id: \.self) { rule in
+                HStack(spacing: 10) {
+                    Text(rule)
+                        .font(.system(size: 12, design: .monospaced))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.65)
+                    Spacer()
+                    Button(copiedRule == rule ? "已复制" : "复制") {
+                        UIPasteboard.general.string = rule
+                        copiedRule = rule
+                    }
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(settings.accent)
+                    .buttonStyle(.plain)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 9)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Color.white.opacity(0.10)))
+            }
+        }
+    }
+
     // MARK: 头部与控制
 
     private var header: some View {
@@ -269,6 +457,12 @@ struct PlayerView: View {
                     }
                     .buttonStyle(.plain)
                 }
+            }
+            if let switchNote {
+                Text(switchNote)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(Color.orange.opacity(0.9))
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
             if let qualityNote {
                 Text(qualityNote)
@@ -377,6 +571,7 @@ struct PlayerView: View {
                       spacing: 10) {
                 ForEach(Array(context.line.episodes.enumerated()), id: \.offset) { index, episode in
                     Button {
+                        teardown(saveProgress: true)
                         context = PlayContext(item: context.item, line: context.line, episodeIndex: index)
                         startPlayback()
                     } label: {
@@ -407,23 +602,55 @@ struct PlayerView: View {
 
     // MARK: 播放控制
 
-    private func startPlayback() {
+    private func startPlayback(resumePosition: Double = 0) {
+        playlistProbeGeneration += 1
         teardown(saveProgress: true)
         loadError = nil
         qualityNote = nil
+        switchNote = nil
+        variants = []
+        activeVariantURL = nil
+        triedLineNames = []
+        triedHTTPSUpgrade = false
+        preservedPosition = resumePosition
+        diagnosis = nil
+        diagnosisForItemID = nil
+        crossSourceCandidates = []
+        crossSourceMessage = nil
+        attemptCurrentLine(seekTo: resumePosition > 0 ? resumePosition : nil)
+    }
+
+    /// 尝试播放当前线路当前集；网页播放页直接判失败走换线/诊断流程
+    private func attemptCurrentLine(seekTo: Double? = nil) {
+        loadError = nil
         variants = []
         activeVariantURL = nil
         guard let episode = context.episode,
               URL(string: episode.url) != nil else {
             loadError = "播放地址无效"
+            runDiagnosis()
+            return
+        }
+        triedLineNames.insert(context.line.name)
+        if PlaybackURLClassifier.isWebPage(episode.url) {
+            currentAttemptURL = episode.url
+            failureHandledForAttempt = false
+            handleFailure(reason: "「\(context.line.name)」是网页播放页地址（如 /share/ 类），不是可直接播放的媒体流。")
             return
         }
         // 先按原地址起播，再异步探测档位/域名，探测到多档后按清晰度偏好切档
-        beginPlaying(urlString: episode.url, resume: true)
+        beginPlaying(urlString: episode.url, resume: seekTo == nil, seekTo: seekTo)
         if settings.probePlaylist {
+            let episodeURL = episode.url
+            playlistProbeGeneration += 1
+            let probeGeneration = playlistProbeGeneration
             Task {
-                let result = await PlaylistProbe.probe(urlString: episode.url)
+                let result = await PlaylistProbe.probe(urlString: episodeURL)
                 await MainActor.run {
+                    // 期间可能已换线/换集/退出，旧探测结果不覆盖
+                    guard probeGeneration == playlistProbeGeneration,
+                          context.episode?.url == episodeURL,
+                          settings.probePlaylist else { return }
                     store.addDiscoveredHosts(result.hosts)
                     variants = result.variants
                     if result.isMaster {
@@ -436,28 +663,218 @@ struct PlayerView: View {
         }
     }
 
+    /// 播放失败处理（v1.1.2）：先诊断收集域名，再依次
+    /// http 升级 https 重试 → 自动换其他线路（保留进度）→ 全部失败出诊断面板。
+    private func handleFailure(reason: String) {
+        guard !failureHandledForAttempt else { return }
+        failureHandledForAttempt = true
+        watchdogTask?.cancel()
+        watchdogTask = nil
+        let position = player?.currentTime().seconds ?? 0
+        if position.isFinite, position > preservedPosition {
+            preservedPosition = position
+        }
+        // 失败先诊断：后台提取这部片全部域名进直连清单（面板稍后复用同一结果）
+        runDiagnosis()
+
+        // 1) http 地址升级 https 再试一次
+        if let attempt = currentAttemptURL,
+           !triedHTTPSUpgrade,
+           !PlaybackURLClassifier.isWebPage(attempt),
+           let upgraded = PlaybackURLClassifier.upgradedToHTTPS(attempt) {
+            triedHTTPSUpgrade = true
+            switchNote = "http 播放地址已自动升级 https 重试…"
+            teardown(saveProgress: false)
+            beginPlaying(urlString: upgraded, resume: false,
+                         seekTo: preservedPosition > 0 ? preservedPosition : nil)
+            return
+        }
+
+        // 2) 自动探测并切换到能播的其他线路，保留进度（设置里可关）
+        if settings.autoSwitchLineOnFailure, let nextLine = nextPlayableLine() {
+            switchNote = "「\(context.line.name)」播不了，已自动切换到「\(nextLine.name)」继续播放（进度保留）。"
+            context = PlayContext(item: context.item, line: nextLine,
+                                  episodeIndex: matchingEpisodeIndex(in: nextLine))
+            triedHTTPSUpgrade = false
+            teardown(saveProgress: false)
+            attemptCurrentLine(seekTo: preservedPosition > 0 ? preservedPosition : nil)
+            return
+        }
+
+        // 3) 全部线路失败：停播，出诊断面板（含缺失分流规则与换源入口）
+        teardown(saveProgress: false)
+        loadError = reason
+    }
+
+    /// 还没试过、且当前集不是网页播放页的下一条线路
+    private func nextPlayableLine() -> PlayLine? {
+        context.item.lines.first { line in
+            guard !triedLineNames.contains(line.name),
+                  !PlaybackURLClassifier.isWebPageLine(line) else { return false }
+            let index = matchingEpisodeIndex(in: line)
+            guard line.episodes.indices.contains(index) else { return false }
+            return !PlaybackURLClassifier.isWebPage(line.episodes[index].url)
+        }
+    }
+
+    /// 在另一条线路里定位同一集：优先同下标，其次同集名，最后钳到范围内
+    private func matchingEpisodeIndex(in line: PlayLine) -> Int {
+        if line.episodes.indices.contains(context.episodeIndex) {
+            return context.episodeIndex
+        }
+        if let currentName = context.episode?.name,
+           let byName = line.episodes.firstIndex(where: { $0.name == currentName }) {
+            return byName
+        }
+        return max(0, min(context.episodeIndex, line.episodes.count - 1))
+    }
+
+    /// 运行播放诊断（同一部片只算一次缺失规则，避免域名入库后缺失清单被洗掉）
+    private func runDiagnosis(force: Bool = false) {
+        if !force, diagnosisForItemID == context.item.id,
+           diagnosis != nil || diagnosing {
+            return
+        }
+        diagnosing = true
+        let item = context.item
+        diagnosisForItemID = item.id
+        let knownHosts = store.directHosts
+        Task {
+            let result = await PlaybackDiagnoser.diagnose(item: item, knownHosts: knownHosts)
+            await MainActor.run {
+                diagnosing = false
+                // 期间换了片则丢弃旧结果
+                guard context.item.id == item.id else { return }
+                diagnosis = result
+                diagnosisForItemID = item.id
+                store.addDiscoveredHosts(Set(result.hosts))
+            }
+        }
+    }
+
+    /// 全部线路失败时换源：跨其他启用源搜同名片，选后同集续播
+    private func searchCrossSource() {
+        let title = context.item.name
+        let currentSourceID = context.item.sourceID
+        let sources = store.enabledSources.filter { $0.id != currentSourceID }
+        crossSourceCandidates = []
+        crossSourceMessage = nil
+        guard !sources.isEmpty else {
+            crossSourceMessage = "没有其他启用的源可换。先到「我的 → 源管理」多添加几个源。"
+            return
+        }
+        crossSourceSearching = true
+        let timeout = settings.searchTimeout
+        Task {
+            let client = CMSClient(timeout: timeout)
+            let outcomes = await withTaskGroup(of: [VideoItem].self) { group in
+                for source in sources {
+                    group.addTask {
+                        (try? await client.search(source: source, keyword: title)) ?? []
+                    }
+                }
+                var collected: [[VideoItem]] = []
+                for await list in group {
+                    collected.append(list)
+                }
+                return collected
+            }
+            await MainActor.run {
+                crossSourceSearching = false
+                var seen = Set<String>()
+                var merged: [VideoItem] = []
+                for list in outcomes {
+                    for item in list
+                    where item.name == title || item.name.contains(title) || title.contains(item.name) {
+                        if seen.insert(item.id).inserted {
+                            merged.append(item)
+                        }
+                    }
+                }
+                // 完全同名排前面
+                crossSourceCandidates = merged.sorted {
+                    ($0.name == title ? 0 : 1) < ($1.name == title ? 0 : 1)
+                }
+                if merged.isEmpty {
+                    crossSourceMessage = "其他源没搜到同名片，确认源都启用且能连上，或稍后再试。"
+                }
+            }
+        }
+    }
+
+    /// 换源续播：补详情后选第一条可播线路的同集，保留进度
+    private func switchToCrossSource(_ candidate: VideoItem) {
+        let position = preservedPosition
+        let episodeIndex = context.episodeIndex
+        let episodeName = context.episode?.name
+        Task {
+            var item = candidate
+            if item.lines.isEmpty, let source = store.source(by: item.sourceID),
+               let detailed = try? await CMSClient(timeout: settings.requestTimeout)
+                   .detail(source: source, vodID: item.vodID) {
+                item = detailed
+            }
+            await MainActor.run {
+                guard let line = item.lines.first(where: {
+                    !$0.episodes.isEmpty && !PlaybackURLClassifier.isWebPageLine($0)
+                }) else {
+                    crossSourceMessage = "「\(item.sourceName)」这部片只有网页播放页线路，播不了，换一个试试。"
+                    return
+                }
+                var index = max(0, min(episodeIndex, line.episodes.count - 1))
+                if !line.episodes.indices.contains(episodeIndex),
+                   let episodeName,
+                   let byName = line.episodes.firstIndex(where: { $0.name == episodeName }) {
+                    index = byName
+                }
+                context = PlayContext(item: item, line: line, episodeIndex: index)
+                startPlayback(resumePosition: position)
+                switchNote = "已换源到「\(item.sourceName)」同集续播（进度保留）。"
+            }
+        }
+    }
+
     private func beginPlaying(urlString: String, resume: Bool, seekTo: Double? = nil) {
         guard let url = URL(string: urlString) else {
             loadError = "播放地址无效"
             return
         }
-        let item = AVPlayerItem(url: url)
+        // AVPlayer 默认不带浏览器请求头，不少源站 CDN 会因此拒绝分片，
+        // 表现为黑屏无声无报错。带上 UA + Referer 与网页版/探测请求一致。
+        var headers: [String: String] = [
+            "User-Agent": BrowserHeaders.userAgents[0],
+            "Accept": "*/*"
+        ]
+        if let scheme = url.scheme, let host = url.host {
+            headers["Referer"] = "\(scheme)://\(host)/"
+        }
+        let asset = AVURLAsset(url: url,
+                               options: [AVURLAssetHTTPHeaderFieldsKey: headers])
+        let item = AVPlayerItem(asset: asset)
         item.preferredPeakBitRate = settings.quality.peakBitRate
+        try? AVAudioSession.sharedInstance().setActive(true)
         let newPlayer = AVPlayer(playerItem: item)
         newPlayer.allowsExternalPlayback = true
         player = newPlayer
         activeVariantURL = urlString
+        currentAttemptURL = urlString
+        failureHandledForAttempt = false
+        loadError = nil
 
+        var startPosition: Double = 0
         if let seekTo, seekTo > 0 {
+            startPosition = seekTo
             newPlayer.seek(to: CMTime(seconds: seekTo, preferredTimescale: 600))
         } else if resume, settings.resumePlayback,
                   let episode = context.episode,
                   let entry = store.historyEntry(for: episode.url),
                   entry.positionSeconds > 5,
                   entry.durationSeconds <= 0 || entry.positionSeconds < entry.durationSeconds - 10 {
+            startPosition = entry.positionSeconds
             newPlayer.seek(to: CMTime(seconds: entry.positionSeconds, preferredTimescale: 600))
         }
 
+        isBuffering = true
         newPlayer.play()
         newPlayer.rate = Float(rate)
         isPlaying = true
@@ -488,6 +905,66 @@ struct PlayerView: View {
                 isPlaying = false
                 if settings.autoPlayNext {
                     playNext()
+                }
+            }
+        }
+
+        // 失败检测（v1.1.2）：item 状态变 failed / 播放中途失败通知 / 起播超时
+        statusObservation = item.observe(\.status, options: [.new]) { observed, _ in
+            guard observed.status == .failed else { return }
+            Task { @MainActor in
+                guard player?.currentItem === observed else { return }
+                handleFailure(reason: "播放失败：\(observed.error?.localizedDescription ?? "连接不到源站或播放 CDN")")
+            }
+        }
+        failedObserver = NotificationCenter.default.addObserver(
+            forName: .AVPlayerItemFailedToPlayToEndTime,
+            object: item,
+            queue: .main
+        ) { notification in
+            let error = notification.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error
+            Task { @MainActor in
+                guard player?.currentItem === item else { return }
+                handleFailure(reason: "播放中断：\(error?.localizedDescription ?? "源站连接中断")")
+            }
+        }
+        timeControlObservation = newPlayer.observe(\.timeControlStatus, options: [.new]) { observed, _ in
+            Task { @MainActor in
+                guard player === observed else { return }
+                switch observed.timeControlStatus {
+                case .playing:
+                    isBuffering = false
+                case .waitingToPlayAtSpecifiedRate:
+                    isBuffering = true
+                case .paused:
+                    isBuffering = false
+                @unknown default:
+                    break
+                }
+            }
+        }
+        stalledObserver = NotificationCenter.default.addObserver(
+            forName: .AVPlayerItemPlaybackStalled,
+            object: item,
+            queue: .main
+        ) { _ in
+            Task { @MainActor in
+                guard player?.currentItem === item else { return }
+                isBuffering = true
+            }
+        }
+        watchdogTask?.cancel()
+        watchdogTask = Task {
+            try? await Task.sleep(nanoseconds: 15_000_000_000)
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                guard player?.currentItem === item, isPlaying else { return }
+                // 黑屏无声也算失败：15 秒进度没前进且不在播放状态，
+                // 不再无限黑下去，走诊断/自动换线
+                let advanced = item.currentTime().seconds - startPosition
+                if item.status == .failed
+                    || (advanced <= 1 && newPlayer.timeControlStatus != .playing) {
+                    handleFailure(reason: "播放源连接超时（15 秒未出画面），多为分流未覆盖播放 CDN 域名、源站拒绝或该线路已失效。")
                 }
             }
         }
@@ -552,6 +1029,7 @@ struct PlayerView: View {
 
     private func playNext() {
         guard let next = context.next else { return }
+        teardown(saveProgress: true)
         context = next
         startPlayback()
     }
@@ -567,8 +1045,8 @@ struct PlayerView: View {
         )
     }
 
-    private func teardown(saveProgress: Bool) {
-        if saveProgress, let player {
+    private func teardown(saveProgress shouldSaveProgress: Bool) {
+        if shouldSaveProgress, let player {
             saveProgress(at: player.currentTime().seconds)
         }
         if let timeObserver, let player {
@@ -579,6 +1057,21 @@ struct PlayerView: View {
             NotificationCenter.default.removeObserver(endObserver)
         }
         endObserver = nil
+        if let failedObserver {
+            NotificationCenter.default.removeObserver(failedObserver)
+        }
+        failedObserver = nil
+        statusObservation?.invalidate()
+        statusObservation = nil
+        timeControlObservation?.invalidate()
+        timeControlObservation = nil
+        if let stalledObserver {
+            NotificationCenter.default.removeObserver(stalledObserver)
+        }
+        stalledObserver = nil
+        isBuffering = false
+        watchdogTask?.cancel()
+        watchdogTask = nil
         player?.pause()
         player = nil
         isPlaying = false

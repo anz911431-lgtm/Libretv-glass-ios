@@ -22,7 +22,7 @@ struct SettingsView: View {
                     if matches("首页 搜索 分类 排序 聚合 去重 超时") { homeSearchSection }
                     if matches("清晰度 画质 2160 1080 720 省流 码率") { qualitySection }
                     if matches("比例 画面 屏幕 分辨率 自定义 填充 缩放 偏移 滤镜 亮度 对比 饱和") { aspectSection }
-                    if matches("播放 倍速 连播 续播 长按 快进 选集 探测") { playbackSection }
+                    if matches("播放 倍速 连播 续播 长按 快进 选集 探测 换线 诊断 失败") { playbackSection }
                     if matches("备份 导出 导入 重置 恢复默认") { backupSection }
                 }
                 .padding(CGFloat(settings.pagePadding))
@@ -333,6 +333,8 @@ struct SettingsView: View {
                       isOn: $settings.autoPlayNext)
             toggleRow(title: "断点续播", subtitle: "从上次看到的位置继续",
                       isOn: $settings.resumePlayback)
+            toggleRow(title: "播放失败自动换线", subtitle: "播不了时自动试其他线路并保留进度，全部失败再出诊断面板",
+                      isOn: $settings.autoSwitchLineOnFailure)
         }
     }
 

@@ -12,7 +12,7 @@ struct GuideView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     guideCard(icon: "play.circle.fill", title: "快速上手") {
-                        guideText("1. 到「我的 → 源管理」添加你有权使用的 Apple CMS V10 接口，地址形如 https://example.com/api.php/provide/vod/ ，可先点「测试连接」。本 App 不内置任何影视源。")
+                        guideText("1. 到「我的 → 源管理」添加你有权使用的 Apple CMS V10 接口，地址形如 https://example.invalid/api.php/provide/vod/ ，可先点「测试连接」。本 App 不内置任何影视源。")
                         guideText("2. 首页聚合所有启用源的最新更新，搜索页跨源并发搜索并合并同名结果。")
                         guideText("3. 详情页可选线路、选集；播放页支持倍速、清晰度、画面比例、自动连播与断点续播。")
                         guideText("4. 搜索页底部可粘贴 m3u8/mp4 直达链接直接播放。")
@@ -28,8 +28,11 @@ struct GuideView: View {
                         .buttonStyle(GlassButtonStyle(prominent: true))
                     }
                     guideCard(icon: "wrench.and.screwdriver.fill", title: "播放不了时排查") {
-                        guideText("· 源站返回 403：App 已带浏览器式请求头并换策略重试；仍被拒多为源站防盗链/地区限制，确认小火箭已给该域名设 DIRECT，或换一个源/线路。")
-                        guideText("· 一直转圈：检查 VPN 分流是否覆盖播放 CDN 域名（见上一节），或到「我的 → 网络与 VPN」重新生成规则。")
+                        guideText("播放失败时 App 会先自动诊断再处理，不用你先猜：① 提取这部片全部集数、每条线路首尾集实际用到的分片/密钥 CDN 域名；② http 地址自动升级 https 重试；③ 自动切换到能播的其他线路并保留进度（「我的 → 个性化设置 → 播放器行为」里可关）；④ 网页播放页线路（如 /share/ 类地址）自动识别跳过，详情页线路列表会标「网页页」。")
+                        guideText("全部线路都失败时会出现诊断面板：还没进小火箭规则的域名会逐条列出 DOMAIN-SUFFIX,域名,DIRECT，点「复制」逐条加进小火箭（规则列表最上面、FINAL 之前，全局路由选「配置」），加好后点「已加好规则，重试播放」。面板里还能一键换源搜同名片、同集续播。")
+                        guideText("· 分流没问题、个别源播不了：多半是这部片的分片/密钥落在没进规则的 CDN 域名上，按诊断面板补规则即可；面板提示播放列表连不上也是这个原因。")
+                        guideText("· 连接不到源站 / 源站返回 403：App 已带浏览器式请求头并换策略重试；仍被拒多为源站防盗链/地区限制，确认小火箭已给该域名设 DIRECT，或在诊断面板换源。")
+                        guideText("· 提示 The network connection was lost（-1005）：网页版正常、App 不行，是因为网页版由服务器代请求，App 是手机直连，连接在半路被断。先关小火箭测活；不行再开小火箭改全局代理测。哪种能通，就把该源站域名规则改成对应的 DIRECT 或 PROXY（播放分片 CDN 仍保持 DIRECT）。App 已自动重试并互换 http/https 再试。")
                         guideText("· 有声音没画面或反之：源站编码问题，换线路或换源。")
                         guideText("· 列表加载失败但能搜：单个源接口异常，到源管理里测活，停用坏源。")
                     }

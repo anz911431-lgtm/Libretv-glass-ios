@@ -13,7 +13,7 @@ struct SourcesView: View {
             NatureBackground()
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    Text("填入你有权使用的 Apple CMS V10 接口地址，形如 https://example.com/api.php/provide/vod/ 。本 App 不内置任何影视源。")
+                    Text("填入你有权使用的 Apple CMS V10 接口地址，形如 https://example.invalid/api.php/provide/vod/ 。本 App 不内置任何影视源。")
                         .font(.system(size: 13 * settings.fontScale))
                         .foregroundStyle(.secondary)
 
@@ -163,7 +163,7 @@ struct SourceEditView: View {
                     VStack(alignment: .leading, spacing: 16) {
                         field(title: "源名称", placeholder: "例如：我的影视源", text: $name)
                         field(title: "接口地址（Apple CMS V10）",
-                              placeholder: "https://example.com/api.php/provide/vod/",
+                              placeholder: "https://example.invalid/api.php/provide/vod/",
                               text: $apiURL, isURL: true)
                         if let testMessage {
                             Label(testMessage,

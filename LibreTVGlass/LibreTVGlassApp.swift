@@ -103,7 +103,7 @@ struct ContentView: View {
                         .scaleEffect(x: dragging ? 1.10 : 1.0,
                                      y: dragging ? 1.12 : 1.0)
                         .opacity(dragging ? 0.82 : 1.0)
-                        .offset(x: center - itemWidth / 2, y: 6)
+                        .offset(x: center - itemWidth / 2, y: 0)   // ZStack 纵向居中，y 偏移会让滑块下沉出栏外
                 }
                 HStack(spacing: 2) {
                     ForEach(AppTab.allCases) { item in

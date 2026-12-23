@@ -219,6 +219,8 @@ final class SettingsStore: ObservableObject {
     @Published var skipSeconds: Double { didSet { defaults.set(skipSeconds, forKey: "skipSeconds") } }
     @Published var showQualityBadge: Bool { didSet { defaults.set(showQualityBadge, forKey: "showQualityBadge") } }
     @Published var probePlaylist: Bool { didSet { defaults.set(probePlaylist, forKey: "probePlaylist") } }
+    /// 播放失败自动探测并切换到能播的其他线路（保留进度），默认开
+    @Published var autoSwitchLineOnFailure: Bool { didSet { defaults.set(autoSwitchLineOnFailure, forKey: "autoSwitchLineOnFailure") } }
 
     init() {
         let d = UserDefaults.standard
@@ -269,6 +271,7 @@ final class SettingsStore: ObservableObject {
         skipSeconds = d.object(forKey: "skipSeconds") as? Double ?? 10
         showQualityBadge = d.object(forKey: "showQualityBadge") as? Bool ?? true
         probePlaylist = d.object(forKey: "probePlaylist") as? Bool ?? true
+        autoSwitchLineOnFailure = d.object(forKey: "autoSwitchLineOnFailure") as? Bool ?? true
     }
 
     func resetAll() {
@@ -296,7 +299,7 @@ final class SettingsStore: ObservableObject {
         videoScale = 1.0; videoOffsetX = 0; videoOffsetY = 0
         videoBrightness = 0; videoContrast = 1.0; videoSaturation = 1.0
         episodeColumns = 4; longPressRate = 2.0; skipSeconds = 10
-        showQualityBadge = true; probePlaylist = true
+        showQualityBadge = true; probePlaylist = true; autoSwitchLineOnFailure = true
     }
 
 
@@ -340,7 +343,7 @@ final class SettingsStore: ObservableObject {
                     "requestTimeout","quality","aspectMode","customAspectWidth",
                     "customAspectHeight","fillMode","videoScale","videoOffsetX","videoOffsetY",
                     "videoBrightness","videoContrast","videoSaturation","episodeColumns",
-                    "longPressRate","skipSeconds","showQualityBadge","probePlaylist"]
+                    "longPressRate","skipSeconds","showQualityBadge","probePlaylist","autoSwitchLineOnFailure"]
         var dict: [String: Any] = [:]
         for key in keys {
             if let value = defaults.object(forKey: key) { dict[key] = value }
@@ -387,6 +390,8 @@ final class SettingsStore: ObservableObject {
         posterRatio = PosterRatioOption(rawValue: d.string(forKey: "posterRatio") ?? "") ?? posterRatio
         homeSort = HomeSortOption(rawValue: d.string(forKey: "homeSort") ?? "") ?? homeSort
         tabSliderStyle = TabSliderStyle(rawValue: d.string(forKey: "tabSliderStyle") ?? "") ?? tabSliderStyle
+        autoSwitchLineOnFailure = d.object(forKey: "autoSwitchLineOnFailure") as? Bool ?? autoSwitchLineOnFailure
+        probePlaylist = d.object(forKey: "probePlaylist") as? Bool ?? probePlaylist
     }
 
     var accent: Color { themeColor.color }

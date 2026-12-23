@@ -5,6 +5,7 @@ enum CMSError: LocalizedError {
     case httpStatus(Int)
     case emptyResponse
     case decodingFailed
+    case network(String)
 
     var errorDescription: String? {
         switch self {
@@ -12,6 +13,7 @@ enum CMSError: LocalizedError {
         case .httpStatus(let code): return code == 403 ? "源站返回 HTTP 403（已换请求头重试仍被拒，多为源站防盗链/地区限制；确认小火箭已给源站域名设 DIRECT 直连，或换个源）" : "源站返回 HTTP \(code)"
         case .emptyResponse: return "源站无响应"
         case .decodingFailed: return "源站数据格式无法解析（需 Apple CMS V10 接口）"
+        case .network(let message): return message
         }
     }
 }
@@ -24,6 +26,48 @@ enum CMSError: LocalizedError {
 ///   分类：      {api}?ac=list
 struct CMSClient {
     var timeout: TimeInterval = 15
+    /// 最大尝试轮数：首页聚合多源时调小，避免坏源拖住整页
+    var maxAttempts: Int = 4
+
+    /// 独立会话：不复用共享连接池里已被源站断开的坏连接
+    private static let session: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 15
+        config.timeoutIntervalForResource = 30
+        config.waitsForConnectivity = false
+        config.httpMaximumConnectionsPerHost = 4
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        return URLSession(configuration: config)
+    }()
+
+    private static func isRetryable(_ error: URLError) -> Bool {
+        switch error.code {
+        case .networkConnectionLost, .timedOut, .cannotConnectToHost,
+             .cannotFindHost, .dnsLookupFailed, .notConnectedToInternet,
+             .secureConnectionFailed, .badServerResponse:
+            return true
+        default:
+            return false
+        }
+    }
+
+    private static func describe(_ error: URLError, host: String?) -> String {
+        let domain = host ?? "源站域名"
+        switch error.code {
+        case .networkConnectionLost:
+            return "连接被中途断开（-1005，已自动重试并试过 http/https 互换）。网页版是服务器代请求，App 是手机直连，多为小火箭把 \(domain) 走了不通的路：关小火箭测一次，或把该域名规则在 DIRECT / PROXY 间切换再测活。"
+        case .timedOut:
+            return "连接源站超时（已自动重试）。确认小火箭分流让 \(domain) 走能通的路（DIRECT / PROXY 切换试），或换个网络再测活。"
+        case .cannotFindHost, .dnsLookupFailed:
+            return "解析不到源站域名 \(domain)（DNS 失败）。多为直连时 DNS 被干扰，试把该域名规则改 PROXY，或换网络。"
+        case .secureConnectionFailed:
+            return "与源站的 TLS 安全连接失败（已试过 http 互换）。多为直连被干扰，试把 \(domain) 规则改 PROXY。"
+        case .notConnectedToInternet:
+            return "手机当前无网络连接，联网后再测活。"
+        default:
+            return "连接源站失败（\(error.code.rawValue)）：\(error.localizedDescription)"
+        }
+    }
 
     private func request(source: MediaSource, queryItems: [URLQueryItem]) async throws -> CMSResponse {
         let base = source.apiURL.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -36,27 +80,46 @@ struct CMSClient {
         components.queryItems = items
         guard let url = components.url else { throw CMSError.invalidURL }
 
-        // 原生 App 请求从手机本机直连源站（小火箭 DIRECT 规则下走用户自己的网络）。
-        // 带浏览器式请求头；403/429 时换请求头策略重试，共 3 套。
+        // 原生 App 请求从手机本机直连源站（小火箭 DIRECT 规则下走用户自己的网络），
+        // 不像网页版有服务器代请求。带浏览器式请求头；403/429 换请求头策略重试；
+        // 连接被中途断开（-1005）等网络错误也重试，最后一轮自动 http/https 互换再试。
         var lastStatus: Int? = nil
+        var lastNetworkError: URLError? = nil
         var data: Data? = nil
-        for strategy in 0..<3 {
-            var request = URLRequest(url: url)
-            request.timeoutInterval = timeout
-            BrowserHeaders.apply(to: &request, strategy: strategy, referer: base)
-            let (body, response) = try await URLSession.shared.data(for: request)
-            if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-                lastStatus = http.statusCode
-                if http.statusCode == 403 || http.statusCode == 429 {
-                    continue
-                }
-                throw CMSError.httpStatus(http.statusCode)
+        for strategy in 0..<max(1, maxAttempts) {
+            var requestURL = url
+            if strategy == max(1, maxAttempts) - 1, maxAttempts > 1, var flipped = URLComponents(url: url, resolvingAgainstBaseURL: false) {
+                flipped.scheme = flipped.scheme == "https" ? "http" : "https"
+                if let flippedURL = flipped.url { requestURL = flippedURL }
             }
-            data = body
-            break
+            var request = URLRequest(url: requestURL)
+            request.timeoutInterval = timeout
+            BrowserHeaders.apply(to: &request, strategy: min(strategy, 2), referer: base)
+            do {
+                let (body, response) = try await Self.session.data(for: request)
+                if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+                    lastStatus = http.statusCode
+                    if http.statusCode == 403 || http.statusCode == 429 {
+                        continue
+                    }
+                    throw CMSError.httpStatus(http.statusCode)
+                }
+                data = body
+                break
+            } catch let error as URLError where Self.isRetryable(error) {
+                lastNetworkError = error
+                if strategy < max(1, maxAttempts) - 1 {
+                    try? await Task.sleep(nanoseconds: UInt64(600_000_000 * (strategy + 1)))
+                }
+                continue
+            }
         }
         guard let data else {
-            throw CMSError.httpStatus(lastStatus ?? 403)
+            if let lastStatus { throw CMSError.httpStatus(lastStatus) }
+            if let lastNetworkError {
+                throw CMSError.network(Self.describe(lastNetworkError, host: url.host))
+            }
+            throw CMSError.emptyResponse
         }
         guard !data.isEmpty else { throw CMSError.emptyResponse }
         do {

@@ -82,6 +82,12 @@ struct HomeView: View {
         .padding(.top, 4)
     }
 
+    private var sourcesToLoad: [MediaSource] {
+        settings.homeAggregateAll
+            ? store.enabledSources
+            : Array(store.enabledSources.prefix(1))
+    }
+
     private var categoryBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
@@ -126,34 +132,48 @@ struct HomeView: View {
         page = 1
         canLoadMore = true
         defer { loading = false }
-        let client = CMSClient(timeout: settings.requestTimeout)
+        // 首页聚合：并发请求全部启用源，谁先回来谁先上屏，
+        // 单源超时压到 10 秒、只试 2 轮，坏源不再拖住整页（16 个源串行曾要等几分钟）
+        let client = CMSClient(timeout: min(settings.requestTimeout, 10), maxAttempts: 2)
+        let sourcesToLoad = self.sourcesToLoad
+        let categoryID = selectedCategory
         if categories.isEmpty {
-            categories = (try? await client.categories(source: source)) ?? []
+            Task {
+                let fetched = (try? await client.categories(source: source)) ?? []
+                await MainActor.run { if categories.isEmpty { categories = fetched } }
+            }
         }
-        do {
-            // 首页聚合所有启用源的最新一页，同名去重
-            var merged: [VideoItem] = []
-            var seen = Set<String>()
-            var firstError: String? = nil
-            let sourcesToLoad = settings.homeAggregateAll
-                ? store.enabledSources
-                : Array(store.enabledSources.prefix(1))
-            for src in sourcesToLoad {
-                do {
-                    let list = try await client.latest(source: src,
-                                                       categoryID: selectedCategory,
-                                                       page: 1)
-                    for item in list where !seen.contains(item.name) {
+        var perSource: [[VideoItem]] = Array(repeating: [], count: sourcesToLoad.count)
+        var firstError: String? = nil
+        await withTaskGroup(of: (Int, [VideoItem], String?).self) { group in
+            for (index, src) in sourcesToLoad.enumerated() {
+                group.addTask {
+                    do {
+                        let list = try await client.latest(source: src,
+                                                           categoryID: categoryID,
+                                                           page: 1)
+                        return (index, list, nil)
+                    } catch {
+                        return (index, [], "\(src.name)：\(error.localizedDescription)")
+                    }
+                }
+            }
+            for await (index, list, error) in group {
+                perSource[index] = list
+                if firstError == nil { firstError = error }
+                // 增量上屏：按源的原始顺序合并已回来的结果，同名去重
+                var merged: [VideoItem] = []
+                var seen = Set<String>()
+                for part in perSource {
+                    for item in part where !seen.contains(item.name) {
                         seen.insert(item.name)
                         merged.append(item)
                     }
-                } catch {
-                    if firstError == nil { firstError = "\(src.name)：\(error.localizedDescription)" }
                 }
+                if !merged.isEmpty { items = sortedItems(merged) }
             }
-            items = sortedItems(merged)
-            if merged.isEmpty { errorText = firstError ?? "源站暂无数据" }
         }
+        if items.isEmpty { errorText = firstError ?? "源站暂无数据" }
     }
 
     private func loadMore() async {
@@ -161,13 +181,21 @@ struct HomeView: View {
         loading = true
         defer { loading = false }
         page += 1
-        let client = CMSClient(timeout: settings.requestTimeout)
+        let currentPage = page
+        let categoryID = selectedCategory
+        let client = CMSClient(timeout: min(settings.requestTimeout, 10), maxAttempts: 2)
+        let sources = sourcesToLoad
         var added = 0
         var seen = Set(items.map { $0.name })
-        for src in store.enabledSources {
-            if let list = try? await client.latest(source: src,
-                                                   categoryID: selectedCategory,
-                                                   page: page) {
+        await withTaskGroup(of: [VideoItem].self) { group in
+            for src in sources {
+                group.addTask {
+                    (try? await client.latest(source: src,
+                                              categoryID: categoryID,
+                                              page: currentPage)) ?? []
+                }
+            }
+            for await list in group {
                 for item in list where !seen.contains(item.name) {
                     seen.insert(item.name)
                     items.append(item)
@@ -198,6 +226,7 @@ struct SearchView: View {
     @State private var searching = false
     @State private var report: [String] = []
     @State private var hasSearched = false
+    @State private var searchGeneration = 0
 
     var body: some View {
         ZStack {
@@ -274,39 +303,57 @@ struct SearchView: View {
     private func search() async {
         let trimmed = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
+        searchGeneration += 1
+        let generation = searchGeneration
         searching = true
         hasSearched = true
         results = []
         report = []
-        defer { searching = false }
+        defer {
+            if generation == searchGeneration { searching = false }
+        }
 
-        let client = CMSClient(timeout: settings.searchTimeout)
+        let client = CMSClient(timeout: min(settings.searchTimeout, 12), maxAttempts: 2)
         let sources = store.enabledSources
         // 并发跨源搜索
-        let outcomes = await withTaskGroup(of: (String, [VideoItem], String?).self) { group in
+        let outcomes = await withTaskGroup(of: (UUID, [VideoItem], String?).self) { group in
             for source in sources {
                 group.addTask {
                     do {
                         let list = try await client.search(source: source, keyword: trimmed)
-                        return (source.name, list, nil)
+                        return (source.id, list, nil)
                     } catch {
-                        return (source.name, [], error.localizedDescription)
+                        return (source.id, [], error.localizedDescription)
                     }
                 }
             }
-            var collected: [(String, [VideoItem], String?)] = []
+            var collected: [(UUID, [VideoItem], String?)] = []
             for await outcome in group {
                 collected.append(outcome)
+                // 增量上屏：先回来的源先显示，不等全部源
+                var partial: [VideoItem] = []
+                var partialSeen = Set<String>()
+                for entry in collected {
+                    for item in entry.1 {
+                        let key = item.name + "|" + item.year
+                        if !settings.searchDedupe || !partialSeen.contains(key) {
+                            partialSeen.insert(key)
+                            partial.append(item)
+                        }
+                    }
+                }
+                if !partial.isEmpty, generation == searchGeneration { results = partial }
             }
             return collected
         }
 
+        guard generation == searchGeneration else { return }
         var merged: [VideoItem] = []
         var seen = Set<String>()
         var lines: [String] = []
         // 保持源的原始顺序展示报告
         for source in sources {
-            guard let outcome = outcomes.first(where: { $0.0 == source.name }) else { continue }
+            guard let outcome = outcomes.first(where: { $0.0 == source.id }) else { continue }
             if let error = outcome.2 {
                 lines.append("\(source.name) 失败")
                 _ = error

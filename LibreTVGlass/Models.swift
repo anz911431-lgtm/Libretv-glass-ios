@@ -5,7 +5,7 @@ import Foundation
 struct MediaSource: Identifiable, Codable, Hashable {
     var id: UUID = UUID()
     var name: String
-    var apiURL: String          // 形如 https://example.com/api.php/provide/vod/
+    var apiURL: String          // 形如 https://example.invalid/api.php/provide/vod/
     var enabled: Bool = true
     var lastCheckedAt: Date? = nil
     var lastCheckOK: Bool? = nil

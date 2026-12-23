@@ -30,6 +30,8 @@ enum BrowserHeaders {
 struct PlaylistProbeResult {
     var variants: [StreamVariant] = []
     var hosts: Set<String> = []
+    /// 是否真的拿到了播放列表内容（false = 连不上/被拒，hosts 只有地址本身域名）
+    var fetchedPlaylist: Bool = false
     var isMaster: Bool { variants.count > 1 }
 }
 
@@ -46,6 +48,7 @@ enum PlaylistProbe {
         }
         if let host = url.host { result.hosts.insert(host) }
         guard let text = await fetchText(url: url) else { return result }
+        result.fetchedPlaylist = true
         parse(text: text, baseURL: url, into: &result)
 
         // 再探一层子列表，收集分片/密钥域名
@@ -139,22 +142,21 @@ enum PlaylistProbe {
 
 /// 小火箭（Shadowrocket）分流规则生成
 enum ShadowrocketRules {
+    /// 单个域名收敛成的后缀（取最后两段，粗略处理 com.cn 等三段公共后缀）
+    static func suffix(for host: String) -> String? {
+        let parts = host.lowercased().split(separator: ".").map(String.init)
+        guard parts.count >= 2 else { return nil }
+        let twoPartSuffixes: Set<String> = ["com.cn", "net.cn", "org.cn", "gov.cn", "co.uk", "com.hk", "com.tw"]
+        let lastTwo = parts.suffix(2).joined(separator: ".")
+        if twoPartSuffixes.contains(lastTwo), parts.count >= 3 {
+            return parts.suffix(3).joined(separator: ".")
+        }
+        return lastTwo
+    }
+
     /// 把域名收敛为后缀规则：去掉常见子域前缀，合并同后缀
     static func suffixRules(hosts: [String]) -> [String] {
-        var suffixes = Set<String>()
-        for host in hosts {
-            let lower = host.lowercased()
-            let parts = lower.split(separator: ".").map(String.init)
-            guard parts.count >= 2 else { continue }
-            // 取最后两段作为后缀（粗略处理 com.cn 等三段公共后缀）
-            let twoPartSuffixes: Set<String> = ["com.cn", "net.cn", "org.cn", "gov.cn", "co.uk", "com.hk", "com.tw"]
-            let lastTwo = parts.suffix(2).joined(separator: ".")
-            if twoPartSuffixes.contains(lastTwo), parts.count >= 3 {
-                suffixes.insert(parts.suffix(3).joined(separator: "."))
-            } else {
-                suffixes.insert(lastTwo)
-            }
-        }
+        let suffixes = Set(hosts.compactMap { suffix(for: $0) })
         return suffixes.sorted().map { "DOMAIN-SUFFIX,\($0),DIRECT" }
     }
 }
