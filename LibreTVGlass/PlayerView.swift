@@ -1,5 +1,6 @@
 import SwiftUI
 import AVKit
+import AVFoundation
 import UIKit
 
 /// 播放上下文：当前影片 + 线路 + 集数下标
