@@ -98,7 +98,7 @@ struct ContentView: View {
             ZStack(alignment: .leading) {
                 if settings.tabSliderStyle != .off {
                     sliderCapsule(dragging: dragging)
-                        .frame(width: itemWidth, height: geo.size.height - 12)
+                        .frame(width: itemWidth, height: 52)
                         // 拖动时放大变透、横向液体拉伸
                         // 拖动时像系统文件 App 那样胀成一颗溢出栏体的透镜
                         .scaleEffect(x: dragging ? 1.16 : 1.0,
@@ -131,15 +131,15 @@ struct ContentView: View {
                                                 ? settings.accent.opacity(0.35 + 0.65 * proximity)
                                                 : Color.primary.opacity(0.62)))
                             .scaleEffect(dragging ? 1 + 0.38 * proximity : 1 + 0.10 * proximity)
-                            .frame(width: itemWidth)
-                            .padding(.vertical, 9)
+                            .frame(width: itemWidth, height: 52)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                     }
                 }
-                .padding(6)
+                .padding(.horizontal, 6)
             }
+            .frame(width: geo.size.width, height: 62, alignment: .center)
             .contentShape(Capsule())
             .simultaneousGesture(
                 DragGesture(minimumDistance: 10)
@@ -161,7 +161,7 @@ struct ContentView: View {
                     }
             )
         }
-        .frame(height: settings.tabBarLabels ? 62 : 50)
+        .frame(height: 62)
         .opacity(settings.tabBarOpacity)
         .background(.ultraThinMaterial, in: Capsule())
         .overlay(
