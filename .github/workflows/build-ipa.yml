@@ -5,6 +5,9 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: macos-latest
@@ -51,3 +54,56 @@ jobs:
           name: LibreTVGlass-unsigned-ipa
           path: LibreTVGlass-unsigned.ipa
           retention-days: 30
+
+      - name: Publish release + SideStore/AltStore source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(grep 'MARKETING_VERSION' project.yml | head -1 | sed -E 's/.*"([^"]+)".*/\1/')
+          TAG="v$VERSION"
+          SIZE=$(stat -f%z LibreTVGlass-unsigned.ipa)
+          DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          DOWNLOAD="https://github.com/${{ github.repository }}/releases/download/$TAG/LibreTVGlass-unsigned.ipa"
+          python3 - "$VERSION" "$DATE" "$DOWNLOAD" "$SIZE" <<'PYEOF'
+          import json, sys
+          version, date, download, size = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4])
+          source = {
+            "name": "LibreTV Glass",
+            "identifier": "com.example.libretvglass.source",
+            "subtitle": "LibreTV Glass 自签名更新源",
+            "description": "简约大自然气息 + 液态玻璃的 iOS 影视站，源由用户自行添加，App 不内置任何影视源。",
+            "iconURL": "https://raw.githubusercontent.com/anz911431-lgtm/Libretv-glass-ios/main/LibreTVGlass/Assets.xcassets/AppIcon.appiconset/icon-1024.png",
+            "website": "https://github.com/anz911431-lgtm/Libretv-glass-ios",
+            "tintColor": "2E7D52",
+            "apps": [{
+              "name": "LibreTV Glass",
+              "bundleIdentifier": "com.example.libretvglass",
+              "developerName": "anz911431-lgtm",
+              "subtitle": "林间放映室",
+              "localizedDescription": "简约大自然气息 + 苹果液态玻璃设计，极度个性化自定义。影视源由用户自行添加，App 不内置任何影视源。",
+              "iconURL": "https://raw.githubusercontent.com/anz911431-lgtm/Libretv-glass-ios/main/LibreTVGlass/Assets.xcassets/AppIcon.appiconset/icon-1024.png",
+              "tintColor": "2E7D52",
+              "category": "entertainment",
+              "versions": [{
+                "version": version,
+                "date": date,
+                "localizedDescription": "自动构建发布，更新内容见仓库提交记录。",
+                "downloadURL": download,
+                "size": size,
+                "minOSVersion": "17.0"
+              }],
+              "appPermissions": {"entitlements": [], "privacy": {}}
+            }],
+            "news": []
+          }
+          with open("altstore.json", "w") as f:
+              json.dump(source, f, ensure_ascii=False, indent=2)
+          PYEOF
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" LibreTVGlass-unsigned.ipa altstore.json --clobber
+          else
+            gh release create "$TAG" LibreTVGlass-unsigned.ipa altstore.json \
+              --title "LibreTV Glass $TAG" \
+              --notes "自动构建的未签名 IPA。用 SideStore/AltStore 添加订阅源即可一键更新：https://github.com/${{ github.repository }}/releases/latest/download/altstore.json"
+          fi
+          echo "Published $TAG"
