@@ -123,49 +123,21 @@ struct PlayerView: View {
                                     scale: settings.videoScale,
                                     offsetX: settings.videoOffsetX,
                                     offsetY: settings.videoOffsetY)
+                        .brightness(settings.videoBrightness)
+                        .contrast(settings.videoContrast)
+                        .saturation(settings.videoSaturation)
                         .ignoresSafeArea()
-                        .onTapGesture { togglePlayPause() }
-                }
-                VStack {
-                    HStack {
-                        Spacer()
-                        Button {
-                            isFullscreen = false
-                            setLandscape(false)
-                        } label: {
-                            Image(systemName: "arrow.down.right.and.arrow.up.left")
-                                .font(.system(size: 16, weight: .semibold))
-                                .foregroundStyle(.white)
-                                .padding(12)
-                                .background(Circle().fill(Color.black.opacity(0.45)))
-                        }
-                        .buttonStyle(.plain)
+                    if isBuffering {
+                        ProgressView().tint(.white).scaleEffect(1.4)
+                            .offset(y: -60)
+                            .allowsHitTesting(false)
                     }
-                    Spacer()
-                    HStack(spacing: 22) {
-                        Button { seek(by: -settings.skipSeconds) } label: {
-                            Image(systemName: "gobackward").font(.system(size: 22)).foregroundStyle(.white)
-                        }
-                        Button { togglePlayPause() } label: {
-                            Image(systemName: isPlaying ? "pause.circle.fill" : "play.circle.fill")
-                                .font(.system(size: 42)).foregroundStyle(.white)
-                        }
-                        Button { seek(by: settings.skipSeconds) } label: {
-                            Image(systemName: "goforward").font(.system(size: 22)).foregroundStyle(.white)
-                        }
-                        if context.hasNext {
-                            Button { playNext() } label: {
-                                Label("下一集", systemImage: "forward.end.fill")
-                                    .font(.system(size: 13, weight: .semibold))
-                                    .foregroundStyle(.white)
-                                    .padding(.horizontal, 12).padding(.vertical, 7)
-                                    .background(Capsule().fill(settings.accent))
-                            }.buttonStyle(.plain)
-                        }
-                    }
-                    .padding(.bottom, 18)
+                    playerOverlay(player, fullscreen: true)
+                    if longPressing { boostBadge }
+                } else {
+                    Button("退出全屏") { toggleFullscreen() }
+                        .foregroundStyle(.white)
                 }
-                .padding(.horizontal, 16)
             }
             .statusBarHidden(true)
         }
@@ -201,17 +173,6 @@ struct PlayerView: View {
                     .brightness(settings.videoBrightness)
                     .contrast(settings.videoContrast)
                     .saturation(settings.videoSaturation)
-                    .onTapGesture { togglePlayPause() }
-                    .onLongPressGesture(minimumDuration: 0.45, pressing: { pressing in
-                        if !pressing, longPressing {
-                            longPressing = false
-                            if isPlaying { player.rate = Float(rate) }
-                        }
-                    }, perform: {
-                        guard isPlaying else { return }
-                        longPressing = true
-                        player.rate = Float(settings.longPressRate)
-                    })
                 if isBuffering {
                     VStack(spacing: 10) {
                         ProgressView().tint(.white)
@@ -228,7 +189,6 @@ struct PlayerView: View {
                 if settings.showQualityBadge {
                     VStack {
                         HStack {
-                            Spacer()
                             Text(qualityBadgeText)
                                 .font(.system(size: 11, weight: .semibold))
                                 .foregroundStyle(.white)
@@ -236,18 +196,13 @@ struct PlayerView: View {
                                 .padding(.vertical, 4)
                                 .background(Capsule().fill(Color.black.opacity(0.55)))
                                 .padding(10)
+                            Spacer()
                         }
                         Spacer()
                     }
                 }
-                if longPressing {
-                    Text("\(String(format: "%g", settings.longPressRate))x")
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 7)
-                        .background(Capsule().fill(Color.black.opacity(0.55)))
-                }
+                playerOverlay(player, fullscreen: false)
+                if longPressing { boostBadge }
             } else if let loadError {
                 VStack(spacing: 12) {
                     Image(systemName: "exclamationmark.triangle")
@@ -274,6 +229,44 @@ struct PlayerView: View {
         .aspectRatio(ratio, contentMode: .fit)
         .frame(maxWidth: .infinity)
         .clipped()
+    }
+
+    private func playerOverlay(_ player: AVPlayer, fullscreen: Bool) -> some View {
+        PlayerOverlay(player: player,
+                      isPlaying: isPlaying,
+                      isFullscreen: fullscreen,
+                      hasNext: context.hasNext,
+                      skipSeconds: settings.skipSeconds,
+                      accent: settings.accent,
+                      quality: settings.quality,
+                      onPlayPause: { togglePlayPause() },
+                      onNext: { playNext() },
+                      onFullscreen: { toggleFullscreen() },
+                      onQuality: { option in
+                          settings.quality = option
+                          applyQuality()
+                      },
+                      onBoost: { on in
+                          longPressing = on
+                          if isPlaying {
+                              self.player?.rate = Float(on ? settings.longPressRate : rate)
+                          }
+                      })
+    }
+
+    private var boostBadge: some View {
+        Text("\(String(format: "%g", settings.longPressRate))x")
+            .font(.system(size: 15, weight: .bold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 7)
+            .background(Capsule().fill(Color.black.opacity(0.55)))
+            .allowsHitTesting(false)
+    }
+
+    private func toggleFullscreen() {
+        isFullscreen.toggle()
+        setLandscape(isFullscreen)
     }
 
     private func setLandscape(_ landscape: Bool) {
@@ -524,8 +517,7 @@ struct PlayerView: View {
                 qualityMenu
                 aspectMenu
                 Button {
-                    isFullscreen = true
-                    setLandscape(true)
+                    toggleFullscreen()
                 } label: {
                     Image(systemName: "arrow.up.left.and.arrow.down.right")
                         .font(.system(size: 15, weight: .semibold))
