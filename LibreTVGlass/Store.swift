@@ -139,3 +139,46 @@ final class AppStore: ObservableObject {
         return hosts.sorted()
     }
 }
+
+// MARK: 数据备份（导入/导出）
+
+struct AppBackup: Codable {
+    var version: Int = 1
+    var exportedAt: Date = Date()
+    var sources: [MediaSource]
+    var favorites: [FavoriteItem]
+    var history: [HistoryItem]
+    var discoveredHosts: [String]
+}
+
+extension AppStore {
+    func makeBackupData() -> Data? {
+        let backup = AppBackup(sources: sources, favorites: favorites,
+                               history: history, discoveredHosts: discoveredHosts)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        return try? encoder.encode(backup)
+    }
+
+    /// 导入备份：源按接口地址去重合并，收藏/历史按 id 合并（备份优先），返回摘要
+    func importBackup(data: Data) -> String? {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        guard let backup = try? decoder.decode(AppBackup.self, from: data) else { return nil }
+        var addedSources = 0
+        for source in backup.sources where !sources.contains(where: { $0.apiURL == source.apiURL }) {
+            sources.append(source); addedSources += 1
+        }
+        var favMap = Dictionary(uniqueKeysWithValues: favorites.map { ($0.id, $0) })
+        for fav in backup.favorites { favMap[fav.id] = fav }
+        favorites = Array(favMap.values)
+        var histMap = Dictionary(uniqueKeysWithValues: history.map { ($0.id, $0) })
+        for item in backup.history { histMap[item.id] = item }
+        history = Array(histMap.values).sorted { $0.updatedAt > $1.updatedAt }
+        for host in backup.discoveredHosts where !discoveredHosts.contains(host) {
+            discoveredHosts.append(host)
+        }
+        return "导入完成：新增源 \(addedSources) 个，收藏 \(backup.favorites.count) 条，历史 \(backup.history.count) 条"
+    }
+}

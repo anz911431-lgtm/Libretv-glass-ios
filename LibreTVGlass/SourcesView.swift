@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct SourcesView: View {
     @EnvironmentObject private var store: AppStore
@@ -7,6 +8,8 @@ struct SourcesView: View {
     @State private var editingSource: MediaSource? = nil
     @State private var showingAdd = false
     @State private var testingID: UUID? = nil
+    @State private var showingImporter = false
+    @State private var backupMessage: String? = nil
 
     var body: some View {
         ZStack {
@@ -34,6 +37,26 @@ struct SourcesView: View {
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(GlassButtonStyle(prominent: true))
+
+                    HStack(spacing: 10) {
+                        if let url = exportURL() {
+                            ShareLink(item: url) {
+                                Label("导出备份", systemImage: "square.and.arrow.up")
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(GlassButtonStyle())
+                        }
+                        Button {
+                            showingImporter = true
+                        } label: {
+                            Label("导入备份", systemImage: "square.and.arrow.down")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(GlassButtonStyle())
+                    }
+                    Text("备份包含全部源、收藏与观看历史。换签名或重装前先导出，装好后导入即可恢复。")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
                 }
                 .padding(16)
                 .padding(.bottom, 96)
@@ -57,6 +80,37 @@ struct SourcesView: View {
         .sheet(item: $editingSource) { source in
             SourceEditView(source: source)
         }
+        .fileImporter(isPresented: $showingImporter,
+                      allowedContentTypes: [.json]) { result in
+            switch result {
+            case .success(let url):
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                if let data = try? Data(contentsOf: url),
+                   let summary = store.importBackup(data: data) {
+                    backupMessage = summary
+                } else {
+                    backupMessage = "导入失败：文件不是有效的备份"
+                }
+            case .failure(let error):
+                backupMessage = "导入失败：\(error.localizedDescription)"
+            }
+        }
+        .alert("数据备份", isPresented: Binding(
+            get: { backupMessage != nil },
+            set: { if !$0 { backupMessage = nil } })) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text(backupMessage ?? "")
+        }
+    }
+
+    private func exportURL() -> URL? {
+        guard let data = store.makeBackupData() else { return nil }
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("LibreTVGlass-backup.json")
+        try? data.write(to: url)
+        return url
     }
 
     private func sourceRow(_ source: MediaSource) -> some View {
