@@ -33,7 +33,7 @@ struct CMSClient {
     /// 若用户在「网络与 VPN」里配了接口代理，搜片/测活/详情请求走该
     /// HTTP/SOCKS5 代理，播放分片仍由 AVPlayer 直连，两条路互不干扰，
     /// 这样就不用为了加载源站而开着系统代理、播放时又关掉。
-    private static var session: URLSession {
+    private static func makeSession() -> URLSession {
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 15
         config.timeoutIntervalForResource = 30
@@ -89,6 +89,8 @@ struct CMSClient {
         // 原生 App 请求从手机本机直连源站（小火箭 DIRECT 规则下走用户自己的网络），
         // 不像网页版有服务器代请求。带浏览器式请求头；403/429 换请求头策略重试；
         // 连接被中途断开（-1005）等网络错误也重试，最后一轮自动 http/https 互换再试。
+        let session = Self.makeSession()
+        defer { session.finishTasksAndInvalidate() }
         var lastStatus: Int? = nil
         var lastNetworkError: URLError? = nil
         var data: Data? = nil
@@ -102,7 +104,7 @@ struct CMSClient {
             request.timeoutInterval = timeout
             BrowserHeaders.apply(to: &request, strategy: min(strategy, 2), referer: base)
             do {
-                let (body, response) = try await Self.session.data(for: request)
+                let (body, response) = try await session.data(for: request)
                 if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
                     lastStatus = http.statusCode
                     if http.statusCode == 403 || http.statusCode == 429 {

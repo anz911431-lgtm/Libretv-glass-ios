@@ -99,7 +99,7 @@ struct HistoryItem: Identifiable, Codable, Hashable {
 // MARK: - Apple CMS V10 响应解析
 
 struct CMSResponse: Decodable {
-    var code: Int?
+    var code: FlexibleInt?
     var msg: String?
     var page: FlexibleInt?
     var pagecount: FlexibleInt?
@@ -126,6 +126,33 @@ struct CMSVideo: Decodable {
     var vod_content: String?
     var vod_play_from: String?
     var vod_play_url: String?
+
+    enum CodingKeys: String, CodingKey {
+        case vod_id, vod_name, vod_pic, vod_remarks, vod_year, vod_area, type_name
+        case vod_actor, vod_director, vod_content, vod_play_from, vod_play_url
+    }
+
+    /// 个别源把年份等返回成数字或 null：单个字段异常不应让整页解析失败
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        func text(_ key: CodingKeys) -> String? {
+            if let s = try? c.decode(String.self, forKey: key) { return s }
+            if let i = try? c.decode(Int.self, forKey: key) { return String(i) }
+            return nil
+        }
+        vod_id = try? c.decode(FlexibleInt.self, forKey: .vod_id)
+        vod_name = text(.vod_name)
+        vod_pic = text(.vod_pic)
+        vod_remarks = text(.vod_remarks)
+        vod_year = text(.vod_year)
+        vod_area = text(.vod_area)
+        type_name = text(.type_name)
+        vod_actor = text(.vod_actor)
+        vod_director = text(.vod_director)
+        vod_content = text(.vod_content)
+        vod_play_from = text(.vod_play_from)
+        vod_play_url = text(.vod_play_url)
+    }
 
     func toVideoItem(source: MediaSource) -> VideoItem {
         VideoItem(

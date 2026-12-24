@@ -45,6 +45,20 @@ struct DetailView: View {
         }
     }
 
+    /// 最近看过的那一集（历史按时间倒序）
+    private var resumeTarget: (line: PlayLine, index: Int)? {
+        guard let entry = store.history.first(where: {
+            $0.sourceID == item.sourceID && $0.vodID == item.vodID
+        }) else { return nil }
+        let preferred = item.lines.filter { $0.name == entry.lineName } + item.lines
+        for line in preferred {
+            if let index = line.episodes.firstIndex(where: { $0.url == entry.episodeURL }) {
+                return (line, index)
+            }
+        }
+        return nil
+    }
+
     private var headerCard: some View {
         HStack(alignment: .top, spacing: 14) {
             PosterImage(urlString: item.posterURL, cornerRadius: settings.radius * 0.6)
@@ -74,11 +88,15 @@ struct DetailView: View {
                     .foregroundStyle(settings.accent)
                 HStack(spacing: 10) {
                     Button {
-                        if let line = selectedLine, !line.episodes.isEmpty {
+                        if let resume = resumeTarget {
+                            playContext = PlayContext(item: item, line: resume.line, episodeIndex: resume.index)
+                        } else if let line = selectedLine, !line.episodes.isEmpty {
                             playContext = PlayContext(item: item, line: line, episodeIndex: 0)
                         }
                     } label: {
-                        Label("播放", systemImage: "play.fill")
+                        Label(resumeTarget.map { "续看 " + $0.line.episodes[$0.index].name } ?? "播放",
+                              systemImage: "play.fill")
+                            .lineLimit(1)
                     }
                     .buttonStyle(GlassButtonStyle(prominent: true))
                     .disabled(selectedLine == nil)
@@ -169,6 +187,13 @@ struct DetailView: View {
                 EmptyStateView(icon: "play.slash",
                                title: "暂无播放地址",
                                message: "该源未返回可播放的选集信息，换个源或稍后再试。")
+                if !loadingDetail {
+                    Button("重新加载") {
+                        Task { await refreshDetailIfNeeded() }
+                    }
+                    .buttonStyle(GlassButtonStyle(prominent: true))
+                    .frame(maxWidth: .infinity)
+                }
             }
         }
     }
@@ -213,7 +238,7 @@ struct DetailView: View {
         guard item.lines.isEmpty, let source = store.source(by: item.sourceID) else { return }
         loadingDetail = true
         defer { loadingDetail = false }
-        if let detailed = try? await CMSClient().detail(source: source, vodID: item.vodID),
+        if let detailed = try? await CMSClient(timeout: settings.requestTimeout).detail(source: source, vodID: item.vodID),
            !detailed.lines.isEmpty {
             item = detailed
         }

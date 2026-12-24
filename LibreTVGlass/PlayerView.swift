@@ -93,6 +93,8 @@ struct PlayerView: View {
     @State private var crossSourceMessage: String? = nil
     @State private var playlistProbeGeneration = 0
     @State private var isFullscreen = false
+    @State private var stallTask: Task<Void, Never>? = nil
+    @State private var userPaused = false
 
     private let rates: [Double] = [0.75, 1.0, 1.25, 1.5, 2.0, 3.0]
 
@@ -167,6 +169,12 @@ struct PlayerView: View {
             }
             .statusBarHidden(true)
         }
+        .onChange(of: loadError) { _, error in
+            if error != nil, isFullscreen {
+                isFullscreen = false
+                setLandscape(false)
+            }
+        }
         .onAppear {
             rate = settings.defaultRate
             startPlayback()
@@ -195,9 +203,15 @@ struct PlayerView: View {
                     .saturation(settings.videoSaturation)
                     .onTapGesture { togglePlayPause() }
                     .onLongPressGesture(minimumDuration: 0.45, pressing: { pressing in
-                        longPressing = pressing
-                        player.rate = pressing ? Float(settings.longPressRate) : Float(rate)
-                    }, perform: {})
+                        if !pressing, longPressing {
+                            longPressing = false
+                            if isPlaying { player.rate = Float(rate) }
+                        }
+                    }, perform: {
+                        guard isPlaying else { return }
+                        longPressing = true
+                        player.rate = Float(settings.longPressRate)
+                    })
                 if isBuffering {
                     VStack(spacing: 10) {
                         ProgressView().tint(.white)
@@ -754,6 +768,19 @@ struct PlayerView: View {
         // 失败先诊断：后台提取这部片全部域名进直连清单（面板稍后复用同一结果）
         runDiagnosis()
 
+        // 0) 切过清晰度档位后失败：先回退到原始地址，不急着换线
+        if let attempt = currentAttemptURL,
+           let original = context.episode?.url,
+           attempt != original,
+           variants.contains(where: { $0.url == attempt }) {
+            variants = []
+            qualityNote = "所选清晰度播不了，已回退到源站默认档。"
+            teardown(saveProgress: false)
+            beginPlaying(urlString: original, resume: false,
+                         seekTo: preservedPosition > 0 ? preservedPosition : nil)
+            return
+        }
+
         // 1) http 地址升级 https 再试一次
         if let attempt = currentAttemptURL,
            !triedHTTPSUpgrade,
@@ -954,6 +981,8 @@ struct PlayerView: View {
             newPlayer.seek(to: CMTime(seconds: entry.positionSeconds, preferredTimescale: 600))
         }
 
+        preservedPosition = max(preservedPosition, startPosition)
+        userPaused = false
         isBuffering = true
         newPlayer.play()
         newPlayer.rate = Float(rate)
@@ -1014,10 +1043,24 @@ struct PlayerView: View {
                 switch observed.timeControlStatus {
                 case .playing:
                     isBuffering = false
+                    isPlaying = true
+                    stallTask?.cancel()
+                    stallTask = nil
                 case .waitingToPlayAtSpecifiedRate:
                     isBuffering = true
+                    guard stallTask == nil else { return }
+                    stallTask = Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: 30_000_000_000)
+                        guard !Task.isCancelled, player === observed,
+                              observed.timeControlStatus == .waitingToPlayAtSpecifiedRate else { return }
+                        handleFailure(reason: "缓冲超过 30 秒仍未恢复，线路可能已失效或网络中断。")
+                    }
                 case .paused:
+                    // 来电、拔耳机等系统暂停
                     isBuffering = false
+                    isPlaying = false
+                    stallTask?.cancel()
+                    stallTask = nil
                 @unknown default:
                     break
                 }
@@ -1038,7 +1081,7 @@ struct PlayerView: View {
             try? await Task.sleep(nanoseconds: 15_000_000_000)
             guard !Task.isCancelled else { return }
             await MainActor.run {
-                guard player?.currentItem === item, isPlaying else { return }
+                guard player?.currentItem === item, !userPaused else { return }
                 // 黑屏无声也算失败：15 秒进度没前进且不在播放状态，
                 // 不再无限黑下去，走诊断/自动换线
                 let advanced = item.currentTime().seconds - startPosition
@@ -1091,10 +1134,12 @@ struct PlayerView: View {
     private func togglePlayPause() {
         guard let player else { return }
         if isPlaying {
+            userPaused = true
             player.pause()
             isPlaying = false
             saveProgress(at: player.currentTime().seconds)
         } else {
+            userPaused = false
             player.play()
             player.rate = Float(rate)
             isPlaying = true
@@ -1152,6 +1197,8 @@ struct PlayerView: View {
         isBuffering = false
         watchdogTask?.cancel()
         watchdogTask = nil
+        stallTask?.cancel()
+        stallTask = nil
         player?.pause()
         player = nil
         isPlaying = false

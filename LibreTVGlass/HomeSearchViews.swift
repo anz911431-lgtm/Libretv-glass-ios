@@ -13,6 +13,8 @@ struct HomeView: View {
     @State private var errorText: String? = nil
     @State private var page = 1
     @State private var canLoadMore = true
+    @State private var loadedKey: String? = nil
+    @State private var generation = 0
 
     var body: some View {
         ZStack {
@@ -66,9 +68,16 @@ struct HomeView: View {
                 .accessibilityLabel("使用说明")
             }
         }
-        .task(id: store.enabledSources.map { $0.id }) {
+        .task(id: reloadKey) {
+            // 从详情页返回、切换标签时保留列表和翻页位置
+            if loadedKey == reloadKey, !items.isEmpty { return }
             await reload()
         }
+    }
+
+    private var reloadKey: String {
+        store.enabledSources.map { $0.id.uuidString + $0.apiURL }.joined()
+            + "|\(settings.homeAggregateAll)|\(settings.homeSort)"
     }
 
     private var header: some View {
@@ -105,6 +114,7 @@ struct HomeView: View {
     private func categoryChip(id: String?, name: String) -> some View {
         Button {
             selectedCategory = id
+            items = []
             Task { await reload() }
         } label: {
             Text(name)
@@ -124,6 +134,9 @@ struct HomeView: View {
     }
 
     private func reload() async {
+        generation += 1
+        let current = generation
+        let key = reloadKey
         guard let source = store.enabledSources.first else {
             items = []
             categories = []
@@ -133,7 +146,7 @@ struct HomeView: View {
         errorText = nil
         page = 1
         canLoadMore = true
-        defer { loading = false }
+        defer { if current == generation { loading = false } }
         // 首页聚合：并发请求全部启用源，谁先回来谁先上屏，
         // 单源超时压到 10 秒、只试 2 轮，坏源不再拖住整页（16 个源串行曾要等几分钟）
         let client = CMSClient(timeout: min(settings.requestTimeout, 10), maxAttempts: 2)
@@ -161,6 +174,7 @@ struct HomeView: View {
                 }
             }
             for await (index, list, error) in group {
+                guard current == generation else { continue }
                 perSource[index] = list
                 if firstError == nil { firstError = error }
                 // 增量上屏：按源的原始顺序合并已回来的结果，同名去重
@@ -175,13 +189,16 @@ struct HomeView: View {
                 if !merged.isEmpty { items = sortedItems(merged) }
             }
         }
+        guard current == generation else { return }
+        loadedKey = key
         if items.isEmpty { errorText = firstError ?? "源站暂无数据" }
     }
 
     private func loadMore() async {
         guard !loading else { return }
         loading = true
-        defer { loading = false }
+        let current = generation
+        defer { if current == generation { loading = false } }
         page += 1
         let currentPage = page
         let categoryID = selectedCategory
@@ -198,6 +215,7 @@ struct HomeView: View {
                 }
             }
             for await list in group {
+                guard current == generation else { continue }
                 for item in list where !seen.contains(item.name) {
                     seen.insert(item.name)
                     items.append(item)
@@ -205,7 +223,7 @@ struct HomeView: View {
                 }
             }
         }
-        if added == 0 { canLoadMore = false }
+        if added == 0, current == generation { canLoadMore = false }
     }
 
     private func sortedItems(_ list: [VideoItem]) -> [VideoItem] {
