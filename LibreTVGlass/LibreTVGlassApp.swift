@@ -100,13 +100,18 @@ struct ContentView: View {
                     sliderCapsule(dragging: dragging)
                         .frame(width: itemWidth, height: geo.size.height - 12)
                         // 拖动时放大变透、横向液体拉伸
-                        .scaleEffect(x: dragging ? 1.10 : 1.0,
-                                     y: dragging ? 1.12 : 1.0)
-                        .opacity(dragging ? 0.82 : 1.0)
+                        // 拖动时像系统文件 App 那样胀成一颗溢出栏体的透镜
+                        .scaleEffect(x: dragging ? 1.16 : 1.0,
+                                     y: dragging ? 1.34 : 1.0)
+                        .opacity(dragging ? 0.92 : 1.0)
                         .offset(x: center - itemWidth / 2, y: 0)   // ZStack 纵向居中，y 偏移会让滑块下沉出栏外
                 }
                 HStack(spacing: 2) {
-                    ForEach(AppTab.allCases) { item in
+                    ForEach(Array(AppTab.allCases.enumerated()), id: \.element.id) { index, item in
+                        // 透镜邻近度：滑块中心越靠近该项，图标放大越多、主题色越浓，
+                        // 复刻系统液态玻璃透镜扫过时图标被放大上色的效果
+                        let itemCenter = 6 + itemWidth / 2 + CGFloat(index) * (itemWidth + 2)
+                        let proximity = max(0, 1 - abs(center - itemCenter) / (itemWidth * 1.15))
                         Button {
                             withAnimation(.spring(response: 0.42, dampingFraction: 0.72)) {
                                 tab = item
@@ -114,15 +119,18 @@ struct ContentView: View {
                         } label: {
                             VStack(spacing: 3) {
                                 Image(systemName: item.icon)
-                                    .font(.system(size: 19, weight: tab == item ? .bold : .regular))
+                                    .font(.system(size: 19, weight: proximity > 0.5 ? .bold : .regular))
                                 if settings.tabBarLabels {
                                     Text(item.title)
-                                        .font(.system(size: 10.5, weight: tab == item ? .bold : .regular))
+                                        .font(.system(size: 10.5, weight: proximity > 0.5 ? .bold : .regular))
                                 }
                             }
-                            .foregroundStyle(tab == item
-                                             ? (settings.tabSliderStyle == .liquid ? settings.accent : Color.white)
-                                             : Color.primary.opacity(0.62))
+                            .foregroundStyle(settings.tabSliderStyle == .soft && tab == item
+                                             ? Color.white
+                                             : (proximity > 0.08
+                                                ? settings.accent.opacity(0.35 + 0.65 * proximity)
+                                                : Color.primary.opacity(0.62)))
+                            .scaleEffect(dragging ? 1 + 0.38 * proximity : 1 + 0.10 * proximity)
                             .frame(width: itemWidth)
                             .padding(.vertical, 9)
                             .contentShape(Rectangle())
@@ -172,6 +180,23 @@ struct ContentView: View {
             Capsule().fill(
                 LinearGradient(colors: [settings.accent.opacity(0.85), settings.accent],
                                startPoint: .topLeading, endPoint: .bottomTrailing))
+        } else if #available(iOS 26.0, *) {
+            // iOS 26 原生液态玻璃：真实折射 + 交互形变，与系统文件 App 同源效果
+            Capsule()
+                .fill(Color.clear)
+                .glassEffect(.regular.interactive(), in: Capsule())
+                .overlay(
+                    Capsule().stroke(
+                        AngularGradient(colors: [Color.white.opacity(0.9),
+                                                 Color.cyan.opacity(0.55),
+                                                 settings.accent.opacity(0.6),
+                                                 Color.pink.opacity(0.45),
+                                                 Color.white.opacity(0.9)],
+                                        center: .center),
+                        lineWidth: dragging ? 1.6 : 1.0)
+                )
+                .shadow(color: settings.accent.opacity(dragging ? 0.40 : 0.25),
+                        radius: dragging ? 16 : 8, x: 0, y: 5)
         } else {
             Capsule()
                 .fill(.ultraThinMaterial)
