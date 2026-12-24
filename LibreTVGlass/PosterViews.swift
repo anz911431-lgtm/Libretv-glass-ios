@@ -106,8 +106,10 @@ struct VideoGrid: View {
 
     var body: some View {
         LazyVGrid(
-            columns: Array(repeating: GridItem(.flexible(), spacing: CGFloat(settings.gridSpacing)),
-                           count: max(2, min(settings.posterColumns, 5)), alignment: .top),
+            columns: Array(repeating: GridItem(.flexible(),
+                                               spacing: CGFloat(settings.gridSpacing),
+                                               alignment: .top),
+                           count: max(2, min(settings.posterColumns, 5))),
             spacing: CGFloat(settings.gridSpacing) + 2
         ) {
             ForEach(items) { item in
