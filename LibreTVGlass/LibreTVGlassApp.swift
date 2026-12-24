@@ -50,6 +50,9 @@ struct ContentView: View {
     @State private var tab: AppTab = .home
     /// 拖动底部滑块时手指的中心 x（底栏坐标系）；nil 表示未拖动
     @State private var dragCenterX: CGFloat? = nil
+    /// 拖动速度（pt/s），驱动镜片速度拉伸（qyin-liquid-glass: 快滑拉长变窄）
+    @State private var dragVelocity: CGFloat = 0
+    @State private var lastDragSample: (x: CGFloat, time: Date)? = nil
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -100,9 +103,9 @@ struct ContentView: View {
                     sliderCapsule(dragging: dragging)
                         .frame(width: itemWidth, height: 52)
                         // 拖动时放大变透、横向液体拉伸
-                        // 拖动时像系统文件 App 那样胀成一颗溢出栏体的透镜
-                        .scaleEffect(x: dragging ? 1.16 : 1.0,
-                                     y: dragging ? 1.34 : 1.0)
+                        // 按住原地鼓起溢出栏体；快滑时按速度拉长变窄（qyin 运动参数）
+                        .scaleEffect(x: dragging ? 1.10 + min(abs(dragVelocity) / 2600, 0.22) : 1.0,
+                                     y: dragging ? 1.30 - min(abs(dragVelocity) / 5200, 0.12) : 1.0)
                         .opacity(dragging ? 0.92 : 1.0)
                         .offset(x: center - itemWidth / 2, y: 0)   // ZStack 纵向居中，y 偏移会让滑块下沉出栏外
                 }
@@ -130,7 +133,7 @@ struct ContentView: View {
                                              : (proximity > 0.08
                                                 ? settings.accent.opacity(0.35 + 0.65 * proximity)
                                                 : Color.primary.opacity(0.62)))
-                            .scaleEffect(dragging ? 1 + 0.38 * proximity : 1 + 0.10 * proximity)
+                            .scaleEffect(1 + (dragging ? 0.18 : 0.08) * proximity)
                             .frame(width: itemWidth, height: 52)
                             .contentShape(Rectangle())
                         }
@@ -147,7 +150,16 @@ struct ContentView: View {
                         guard settings.tabSliderStyle == .liquid else { return }
                         let minCenter = 6 + itemWidth / 2
                         let maxCenter = geo.size.width - 6 - itemWidth / 2
-                        dragCenterX = min(max(gesture.location.x, minCenter), maxCenter)
+                        let newCenter = min(max(gesture.location.x, minCenter), maxCenter)
+                        let now = Date()
+                        if let last = lastDragSample {
+                            let dt = now.timeIntervalSince(last.time)
+                            if dt > 0.004 {
+                                dragVelocity = (newCenter - last.x) / CGFloat(dt)
+                            }
+                        }
+                        lastDragSample = (newCenter, now)
+                        dragCenterX = newCenter
                     }
                     .onEnded { _ in
                         guard settings.tabSliderStyle == .liquid,
@@ -157,13 +169,24 @@ struct ContentView: View {
                         withAnimation(.spring(response: 0.42, dampingFraction: 0.72)) {
                             tab = AppTab.allCases[nearest]
                             dragCenterX = nil
+                            dragVelocity = 0
+                            lastDragSample = nil
                         }
                     }
             )
         }
         .frame(height: 62)
         .opacity(settings.tabBarOpacity)
-        .background(.ultraThinMaterial, in: Capsule())
+        .background {
+            // 偏透明底栏：iOS 26 用 clear 液态玻璃，内容透出来；
+            // 低版本用更薄的材质 + 低不透明度近似
+            if #available(iOS 26.0, *) {
+                Capsule().fill(Color.clear)
+                    .glassEffect(.clear, in: Capsule())
+            } else {
+                Capsule().fill(.ultraThinMaterial.opacity(0.55))
+            }
+        }
         .overlay(
             Capsule().stroke(
                 LinearGradient(colors: [Color.white.opacity(0.75), Color.white.opacity(0.15)],
@@ -184,7 +207,7 @@ struct ContentView: View {
             // iOS 26 原生液态玻璃：真实折射 + 交互形变，与系统文件 App 同源效果
             Capsule()
                 .fill(Color.clear)
-                .glassEffect(.regular.interactive(), in: Capsule())
+                .glassEffect(.clear.interactive(), in: Capsule())
                 .overlay(
                     Capsule().stroke(
                         AngularGradient(colors: [Color.white.opacity(0.9),
