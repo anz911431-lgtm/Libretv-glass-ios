@@ -92,6 +92,8 @@ struct NetworkRulesView: View {
     @AppStorage("apiProxyPort") private var apiProxyPort = 1080
     @AppStorage("apiProxyUser") private var apiProxyUser = ""
     @AppStorage("apiProxyPassword") private var apiProxyPassword = ""
+    @State private var proxyTesting = false
+    @State private var proxyTestMessage: String? = nil
 
     private var rules: [String] {
         ShadowrocketRules.suffixRules(hosts: store.directHosts)
@@ -144,13 +146,59 @@ struct NetworkRulesView: View {
                     .textFieldStyle(.roundedBorder)
                 SecureField("密码（可选）", text: $apiProxyPassword)
                     .textFieldStyle(.roundedBorder)
-                Text("填好后去「源管理」点一次测活验证。密码只存在本机。")
+                HStack(spacing: 10) {
+                    Button {
+                        Task { await testAPIProxy() }
+                    } label: {
+                        if proxyTesting {
+                            HStack(spacing: 6) { ProgressView(); Text("测试中…") }
+                        } else {
+                            Text("测试代理连通性")
+                        }
+                    }
+                    .buttonStyle(GlassButtonStyle(prominent: true))
+                    .disabled(proxyTesting)
+                    if let proxyTestMessage {
+                        Text(proxyTestMessage)
+                            .font(.system(size: 12.5 * settings.fontScale))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Text("测试会经代理请求一次出口 IP 接口；通过后再去「源管理」测活。密码只存在本机。")
                     .font(.system(size: 12 * settings.fontScale))
                     .foregroundStyle(.secondary)
             }
         }
         .padding(15)
         .glassCard()
+    }
+
+    private func testAPIProxy() async {
+        proxyTesting = true
+        defer { proxyTesting = false }
+        guard let proxy = APIProxySettings.current else {
+            proxyTestMessage = "先填主机和端口"
+            return
+        }
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 12
+        config.connectionProxyDictionary = proxy.dictionary
+        let session = URLSession(configuration: config)
+        let start = Date()
+        do {
+            let (data, response) = try await session.data(
+                from: URL(string: "https://api.ipify.org?format=json")!)
+            let ms = Int(Date().timeIntervalSince(start) * 1000)
+            if let http = response as? HTTPURLResponse, http.statusCode == 200,
+               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let ip = json["ip"] as? String {
+                proxyTestMessage = "通，出口 IP \(ip)，\(ms)ms"
+            } else {
+                proxyTestMessage = "代理返回异常，检查类型/端口"
+            }
+        } catch {
+            proxyTestMessage = "不通：\(error.localizedDescription)"
+        }
     }
 
     private var stepsCard: some View {

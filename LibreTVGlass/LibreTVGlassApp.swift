@@ -82,7 +82,7 @@ struct ContentView: View {
             }
             glassTabBar
                 .padding(.horizontal, 18)
-                .padding(.bottom, 10)
+                .padding(.bottom, 2)   // 整体下移贴近底部，与屏幕边缘更协调
         }
     }
 
