@@ -849,10 +849,11 @@ struct PlayerView: View {
         if let scheme = url.scheme, let host = url.host {
             headers["Referer"] = "\(scheme)://\(host)/"
         }
-        let asset = AVURLAsset(
-            url: url,
-            options: ["AVURLAssetHTTPHeaderFieldsKey": headers]
-        )
+        // 用字符串键而非 SDK 常量 AVURLAssetHTTPHeaderFieldsKey：
+        // Xcode 26 工具链下该常量不在作用域内（Copilot 修复 f9e6490），
+        // 两者等价，常量的原始值就是这个字符串。
+        let asset = AVURLAsset(url: url,
+                               options: ["AVURLAssetHTTPHeaderFieldsKey": headers])
         let item = AVPlayerItem(asset: asset)
         item.preferredPeakBitRate = settings.quality.peakBitRate
         try? AVAudioSession.sharedInstance().setActive(true)

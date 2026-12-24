@@ -86,6 +86,12 @@ struct NetworkRulesView: View {
     @State private var checkedRules: Set<String> = []
     @State private var probing = false
     @State private var probeMessage: String? = nil
+    @AppStorage("apiProxyEnabled") private var apiProxyEnabled = false
+    @AppStorage("apiProxyType") private var apiProxyType = "socks5"
+    @AppStorage("apiProxyHost") private var apiProxyHost = ""
+    @AppStorage("apiProxyPort") private var apiProxyPort = 1080
+    @AppStorage("apiProxyUser") private var apiProxyUser = ""
+    @AppStorage("apiProxyPassword") private var apiProxyPassword = ""
 
     private var rules: [String] {
         ShadowrocketRules.suffixRules(hosts: store.directHosts)
@@ -96,6 +102,7 @@ struct NetworkRulesView: View {
             NatureBackground()
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
+                    apiProxyCard
                     stepsCard
                     rulesCard
                     hostsCard
@@ -105,6 +112,45 @@ struct NetworkRulesView: View {
             }
         }
         .navigationTitle("网络与 VPN")
+    }
+
+    private var apiProxyCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionTitle(text: "接口代理（推荐，免开关 VPN）")
+            Text("源站接口直连常被断开、播放分片却要直连，这是来回开关代理的根源。开启后只有搜片/测活/详情请求走你填的 HTTP/SOCKS5 代理，播放始终直连，小火箭可以一直关着。需要一个能直连访问的代理端点（如自建服务器的 SOCKS5/HTTP 服务）；订阅节点的 SS/VMess 等协议 App 本身不支持。")
+                .font(.system(size: 13 * settings.fontScale))
+                .foregroundStyle(.secondary)
+            Toggle("启用接口代理", isOn: $apiProxyEnabled)
+                .font(.system(size: 14.5 * settings.fontScale))
+            if apiProxyEnabled {
+                Picker("类型", selection: $apiProxyType) {
+                    Text("SOCKS5").tag("socks5")
+                    Text("HTTP").tag("http")
+                }
+                .pickerStyle(.segmented)
+                TextField("代理主机（IP 或域名）", text: $apiProxyHost)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .textFieldStyle(.roundedBorder)
+                HStack {
+                    Text("端口").font(.system(size: 14 * settings.fontScale))
+                    TextField("1080", value: $apiProxyPort, format: .number)
+                        .keyboardType(.numberPad)
+                        .textFieldStyle(.roundedBorder)
+                }
+                TextField("用户名（可选）", text: $apiProxyUser)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .textFieldStyle(.roundedBorder)
+                SecureField("密码（可选）", text: $apiProxyPassword)
+                    .textFieldStyle(.roundedBorder)
+                Text("填好后去「源管理」点一次测活验证。密码只存在本机。")
+                    .font(.system(size: 12 * settings.fontScale))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(15)
+        .glassCard()
     }
 
     private var stepsCard: some View {

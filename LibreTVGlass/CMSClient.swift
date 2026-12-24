@@ -29,16 +29,22 @@ struct CMSClient {
     /// 最大尝试轮数：首页聚合多源时调小，避免坏源拖住整页
     var maxAttempts: Int = 4
 
-    /// 独立会话：不复用共享连接池里已被源站断开的坏连接
-    private static let session: URLSession = {
+    /// 独立会话：不复用共享连接池里已被源站断开的坏连接。
+    /// 若用户在「网络与 VPN」里配了接口代理，搜片/测活/详情请求走该
+    /// HTTP/SOCKS5 代理，播放分片仍由 AVPlayer 直连，两条路互不干扰，
+    /// 这样就不用为了加载源站而开着系统代理、播放时又关掉。
+    private static var session: URLSession {
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 15
         config.timeoutIntervalForResource = 30
         config.waitsForConnectivity = false
         config.httpMaximumConnectionsPerHost = 4
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        if let proxy = APIProxySettings.current {
+            config.connectionProxyDictionary = proxy.dictionary
+        }
         return URLSession(configuration: config)
-    }()
+    }
 
     private static func isRetryable(_ error: URLError) -> Bool {
         switch error.code {
@@ -175,5 +181,53 @@ struct CMSClient {
         } catch {
             return (false, error.localizedDescription)
         }
+    }
+}
+
+/// 接口代理设置（仅 CMS 接口请求走代理，播放直连）。
+/// 存 UserDefaults，键名与「网络与 VPN」页的 @AppStorage 一致。
+struct APIProxySettings {
+    var type: String   // "socks5" 或 "http"
+    var host: String
+    var port: Int
+    var user: String
+    var password: String
+
+    static var current: APIProxySettings? {
+        let defaults = UserDefaults.standard
+        guard defaults.bool(forKey: "apiProxyEnabled") else { return nil }
+        let host = (defaults.string(forKey: "apiProxyHost") ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let port = defaults.integer(forKey: "apiProxyPort")
+        guard !host.isEmpty, port > 0, port < 65536 else { return nil }
+        return APIProxySettings(
+            type: defaults.string(forKey: "apiProxyType") ?? "socks5",
+            host: host, port: port,
+            user: defaults.string(forKey: "apiProxyUser") ?? "",
+            password: defaults.string(forKey: "apiProxyPassword") ?? "")
+    }
+
+    var dictionary: [AnyHashable: Any] {
+        if type == "http" {
+            var dict: [AnyHashable: Any] = [
+                "HTTPEnable": 1, "HTTPProxy": host, "HTTPPort": port,
+                "HTTPSEnable": 1, "HTTPSProxy": host, "HTTPSPort": port
+            ]
+            if !user.isEmpty {
+                dict["HTTPProxyUsername"] = user
+                dict["HTTPProxyPassword"] = password
+                dict["HTTPSProxyUsername"] = user
+                dict["HTTPSProxyPassword"] = password
+            }
+            return dict
+        }
+        var dict: [AnyHashable: Any] = [
+            "SOCKSEnable": 1, "SOCKSProxy": host, "SOCKSPort": port
+        ]
+        if !user.isEmpty {
+            dict["SOCKSUser"] = user
+            dict["SOCKSPassword"] = password
+        }
+        return dict
     }
 }
