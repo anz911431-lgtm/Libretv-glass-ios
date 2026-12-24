@@ -849,8 +849,10 @@ struct PlayerView: View {
         if let scheme = url.scheme, let host = url.host {
             headers["Referer"] = "\(scheme)://\(host)/"
         }
-        let asset = AVURLAsset(url: url,
-                               options: [AVURLAssetHTTPHeaderFieldsKey: headers])
+        let asset = AVURLAsset(
+            url: url,
+            options: ["AVURLAssetHTTPHeaderFieldsKey": headers]
+        )
         let item = AVPlayerItem(asset: asset)
         item.preferredPeakBitRate = settings.quality.peakBitRate
         try? AVAudioSession.sharedInstance().setActive(true)
