@@ -421,7 +421,7 @@ struct PlayerView: View {
                 .foregroundStyle(Color.white.opacity(0.85))
             ruleRows(diagnosis.missingRules)
             Button(copiedRule == "__missing__" ? "已复制全部缺失规则" : "复制全部缺失规则") {
-                UIPasteboard.general.string = diagnosis.missingRules.joined(separator: "\n")
+                SecureClipboard.copy(diagnosis.missingRules.joined(separator: "\n"))
                 copiedRule = "__missing__"
             }
             .font(.system(size: 12.5, weight: .semibold))
@@ -441,7 +441,7 @@ struct PlayerView: View {
                         .minimumScaleFactor(0.65)
                     Spacer()
                     Button(copiedRule == rule ? "已复制" : "复制") {
-                        UIPasteboard.general.string = rule
+                        SecureClipboard.copy(rule)
                         copiedRule = rule
                     }
                     .font(.system(size: 12.5, weight: .semibold))

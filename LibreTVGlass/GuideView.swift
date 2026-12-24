@@ -140,7 +140,7 @@ struct NetworkRulesView: View {
     @AppStorage("apiProxyHost") private var apiProxyHost = ""
     @AppStorage("apiProxyPort") private var apiProxyPort = 1080
     @AppStorage("apiProxyUser") private var apiProxyUser = ""
-    @AppStorage("apiProxyPassword") private var apiProxyPassword = ""
+    @State private var apiProxyPassword = KeychainStore.get(key: "apiProxyPassword")
     @State private var proxyTesting = false
     @State private var proxyTestMessage: String? = nil
 
@@ -196,7 +196,10 @@ struct NetworkRulesView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .textFieldStyle(.roundedBorder)
-                SecureField("密码（可选）", text: $apiProxyPassword)
+                SecureField("密码（可选，存钥匙串）", text: $apiProxyPassword)
+                    .onChange(of: apiProxyPassword) { _, v in
+                        KeychainStore.set(v, key: "apiProxyPassword")
+                    }
                     .textFieldStyle(.roundedBorder)
                 HStack(spacing: 10) {
                     Button {
@@ -216,7 +219,7 @@ struct NetworkRulesView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
-                Text("测试会经代理请求一次出口 IP 接口；通过后再去「源管理」测活。密码只存在本机。")
+                Text("测试会经代理请求一次出口 IP 接口；通过后再去「源管理」测活。密码存系统钥匙串，不进备份。")
                     .font(.system(size: 12 * settings.fontScale))
                     .foregroundStyle(.secondary)
             }
@@ -318,7 +321,7 @@ struct NetworkRulesView: View {
                             .minimumScaleFactor(0.7)
                         Spacer()
                         Button(copiedRule == rule ? "已复制" : "复制") {
-                            UIPasteboard.general.string = rule
+                            SecureClipboard.copy(rule)
                             copiedRule = rule
                         }
                         .font(.system(size: 12.5, weight: .semibold))
@@ -328,7 +331,7 @@ struct NetworkRulesView: View {
                     .padding(.vertical, 4)
                 }
                 Button {
-                    UIPasteboard.general.string = rules.joined(separator: "\n")
+                    SecureClipboard.copy(rules.joined(separator: "\n"))
                     copiedRule = "__all__"
                 } label: {
                     Label(copiedRule == "__all__" ? "已复制全部" : "复制全部规则（粘到 [Rule] 正下方）",

@@ -7,6 +7,7 @@ struct LibreTVGlassApp: App {
     @StateObject private var settings = SettingsStore()
 
     init() {
+        KeychainStore.migrateProxyPassword()
         // 播放时尊重静音开关之外的正常音频会话；切后台暂停由系统处理
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
     }

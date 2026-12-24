@@ -345,7 +345,7 @@ struct SettingsView: View {
         sectionCard(title: "备份与重置") {
             HStack(spacing: 12) {
                 Button("复制设置备份") {
-                    UIPasteboard.general.string = settings.exportJSON()
+                    SecureClipboard.copy(settings.exportJSON())
                     backupMessage = "已复制到剪贴板，粘贴保存即可。"
                 }
                 .buttonStyle(GlassButtonStyle())

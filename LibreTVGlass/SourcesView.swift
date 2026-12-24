@@ -10,6 +10,11 @@ struct SourcesView: View {
     @State private var testingID: UUID? = nil
     @State private var showingImporter = false
     @State private var backupMessage: String? = nil
+    @State private var exportPassword = ""
+    @State private var showingExportPassword = false
+    @State private var exportFileURL: URL? = nil
+    @State private var pendingImportData: Data? = nil
+    @State private var importPassword = ""
 
     var body: some View {
         ZStack {
@@ -39,13 +44,14 @@ struct SourcesView: View {
                     .buttonStyle(GlassButtonStyle(prominent: true))
 
                     HStack(spacing: 10) {
-                        if let url = exportURL() {
-                            ShareLink(item: url) {
-                                Label("导出备份", systemImage: "square.and.arrow.up")
-                                    .frame(maxWidth: .infinity)
-                            }
-                            .buttonStyle(GlassButtonStyle())
+                        Button {
+                            exportPassword = ""
+                            showingExportPassword = true
+                        } label: {
+                            Label("导出备份", systemImage: "square.and.arrow.up")
+                                .frame(maxWidth: .infinity)
                         }
+                        .buttonStyle(GlassButtonStyle())
                         Button {
                             showingImporter = true
                         } label: {
@@ -54,7 +60,7 @@ struct SourcesView: View {
                         }
                         .buttonStyle(GlassButtonStyle())
                     }
-                    Text("备份包含全部源、收藏与观看历史。换签名或重装前先导出，装好后导入即可恢复。")
+                    Text("备份包含全部源、收藏与观看历史，导出时用密码加密。换签名或重装前先导出，装好后导入即可恢复。")
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                 }
@@ -86,11 +92,17 @@ struct SourcesView: View {
             case .success(let url):
                 let scoped = url.startAccessingSecurityScopedResource()
                 defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                if let data = try? Data(contentsOf: url),
-                   let summary = store.importBackup(data: data) {
-                    backupMessage = summary
+                if let data = try? Data(contentsOf: url) {
+                    if BackupCrypto.isEncrypted(data) {
+                        pendingImportData = data
+                        importPassword = ""
+                    } else if let summary = store.importBackup(data: data) {
+                        backupMessage = summary
+                    } else {
+                        backupMessage = "导入失败：文件不是有效的备份"
+                    }
                 } else {
-                    backupMessage = "导入失败：文件不是有效的备份"
+                    backupMessage = "导入失败：读不到文件"
                 }
             case .failure(let error):
                 backupMessage = "导入失败：\(error.localizedDescription)"
@@ -103,13 +115,59 @@ struct SourcesView: View {
         } message: {
             Text(backupMessage ?? "")
         }
+        .alert("设置备份密码", isPresented: $showingExportPassword) {
+            SecureField("密码（导入时需要）", text: $exportPassword)
+            Button("取消", role: .cancel) {}
+            Button("导出") {
+                if exportPassword.isEmpty {
+                    backupMessage = "密码不能为空"
+                } else {
+                    exportFileURL = makeExportFile(password: exportPassword)
+                    if exportFileURL == nil { backupMessage = "导出失败" }
+                }
+            }
+        } message: {
+            Text("备份文件将用此密码加密，忘记密码无法恢复。")
+        }
+        .alert("输入备份密码", isPresented: Binding(
+            get: { pendingImportData != nil },
+            set: { if !$0 { pendingImportData = nil } })) {
+            SecureField("备份密码", text: $importPassword)
+            Button("取消", role: .cancel) { pendingImportData = nil }
+            Button("导入") {
+                if let data = pendingImportData,
+                   let plain = BackupCrypto.decrypt(data, password: importPassword),
+                   let summary = store.importBackup(data: plain) {
+                    backupMessage = summary
+                } else {
+                    backupMessage = "导入失败：密码错误或文件损坏"
+                }
+                pendingImportData = nil
+            }
+        }
+        .sheet(isPresented: Binding(
+            get: { exportFileURL != nil },
+            set: { if !$0 { exportFileURL = nil } })) {
+            VStack(spacing: 16) {
+                Text("加密备份已生成").font(.headline)
+                if let url = exportFileURL {
+                    ShareLink(item: url) {
+                        Label("保存或分享备份文件", systemImage: "square.and.arrow.up")
+                    }
+                    .buttonStyle(GlassButtonStyle(prominent: true))
+                }
+            }
+            .padding(24)
+            .presentationDetents([.height(180)])
+        }
     }
 
-    private func exportURL() -> URL? {
-        guard let data = store.makeBackupData() else { return nil }
+    private func makeExportFile(password: String) -> URL? {
+        guard let plain = store.makeBackupData(),
+              let data = BackupCrypto.encrypt(plain, password: password) else { return nil }
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("LibreTVGlass-backup.json")
-        try? data.write(to: url)
+        try? data.write(to: url, options: [.completeFileProtection])
         return url
     }
 

@@ -206,7 +206,7 @@ struct APIProxySettings {
             type: defaults.string(forKey: "apiProxyType") ?? "socks5",
             host: host, port: port,
             user: defaults.string(forKey: "apiProxyUser") ?? "",
-            password: defaults.string(forKey: "apiProxyPassword") ?? "")
+            password: KeychainStore.get(key: "apiProxyPassword"))
     }
 
     var dictionary: [AnyHashable: Any] {
