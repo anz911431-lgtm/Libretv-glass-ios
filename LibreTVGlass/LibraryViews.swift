@@ -69,6 +69,7 @@ struct FavoritesView: View {
         .navigationTitle("收藏")
         .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
+        .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $detailItem) { item in
             DetailView(item: item)
         }
@@ -171,6 +172,7 @@ struct HistoryView: View {
         .navigationTitle("历史")
         .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
+        .navigationBarTitleDisplayMode(.inline)
         .confirmationDialog("确定清空全部观看历史吗？", isPresented: $showClearConfirm,
                             titleVisibility: .visible) {
             Button("清空", role: .destructive) { store.clearHistory() }

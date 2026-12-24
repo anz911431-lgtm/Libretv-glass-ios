@@ -32,6 +32,7 @@ struct SettingsView: View {
         .navigationTitle("个性化设置")
         .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
+        .navigationBarTitleDisplayMode(.inline)
         .confirmationDialog("确定恢复全部默认设置吗？", isPresented: $showResetConfirm,
                             titleVisibility: .visible) {
             Button("恢复默认", role: .destructive) {
@@ -493,6 +494,7 @@ struct MineView: View {
         .navigationTitle("我的")
         .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
+        .navigationBarTitleDisplayMode(.inline)
     }
 
     private var updateCard: some View {

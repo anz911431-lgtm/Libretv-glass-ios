@@ -182,7 +182,7 @@ struct ContentView: View {
             // 低版本用更薄的材质 + 低不透明度近似
             if #available(iOS 26.0, *) {
                 // regular 玻璃 + 一层薄底色，保证文字可读又保留通透感
-                Capsule().fill(Color.primary.opacity(0.08))
+                Capsule().fill(Color(uiColor: .systemBackground).opacity(0.55))
                     .glassEffect(.regular, in: Capsule())
             } else {
                 Capsule().fill(.regularMaterial.opacity(0.92))

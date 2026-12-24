@@ -69,6 +69,7 @@ struct GuideView: View {
         .navigationTitle("使用说明")
         .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
+        .navigationBarTitleDisplayMode(.inline)
     }
 
     private func nodeCard(_ node: Node) -> some View {
@@ -164,6 +165,7 @@ struct NetworkRulesView: View {
         .navigationTitle("网络与 VPN")
         .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
+        .navigationBarTitleDisplayMode(.inline)
     }
 
     private var apiProxyCard: some View {
