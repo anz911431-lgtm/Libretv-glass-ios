@@ -32,6 +32,8 @@ struct DetailView: View {
             }
         }
         .navigationTitle(item.name)
+        .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
         .navigationBarTitleDisplayMode(.inline)
         .task {
             await refreshDetailIfNeeded()

@@ -5,47 +5,61 @@ import UIKit
 
 struct GuideView: View {
     @EnvironmentObject private var settings: SettingsStore
+    @State private var expanded: Set<String> = ["快速上手"]
+
+    private struct Node: Identifiable {
+        let title: String
+        let icon: String
+        let children: [(String, String)]   // 子节点标题, 内容
+        var id: String { title }
+    }
+
+    private var nodes: [Node] {[
+        Node(title: "快速上手", icon: "play.circle.fill", children: [
+            ("添加影视源", "到「我的 → 源管理」添加你有权使用的 Apple CMS V10 接口，地址形如 https://example.invalid/api.php/provide/vod/ ，可先点「测试连接」。本 App 不内置任何影视源。"),
+            ("首页与搜索", "首页聚合所有启用源的最新更新并增量加载；搜索页跨源并发搜索并合并同名结果。"),
+            ("详情与播放", "详情页可选线路、选集；播放页支持倍速、清晰度、画面比例、全屏横屏、自动连播与断点续播。"),
+            ("直达链接", "搜索页底部或「我的」页可粘贴 m3u8/mp4 直达链接直接播放。"),
+        ]),
+        Node(title: "播放与观影体验", icon: "play.rectangle.fill", children: [
+            ("全屏 / 横屏", "播放页控制栏点全屏按钮进入横屏全屏，点右上角按钮退出回竖屏；全屏里可暂停、快退快进、下一集。"),
+            ("清晰度", "自动/最高/2160p–360p/最省流，设置里设默认值、播放页随时切换并显示实际分辨率。多档源切对应档位；单档源只能限制峰值码率，界面会如实提示。"),
+            ("画面比例", "原画、1:2、4:3、16:9、21:9、9:16、1:1、本机屏幕、当前窗口、任意自定义宽高；填充方式（完整/铺满/拉伸）、缩放、偏移、亮度/对比度/饱和度都能调。"),
+            ("倍速与连播", "0.75–3 倍速、长按倍速、自动连播下一集、断点续播都在播放页与设置「播放器行为」里。"),
+        ]),
+        Node(title: "网络与 VPN 分流", icon: "shield.lefthalf.filled", children: [
+            ("为什么要分流", "原生 App 请求从手机本机直连源站。源接口域名常需走代理才连得上，播放分片/密钥 CDN 则常拒绝代理出口需直连，两类域名分开走才稳。"),
+            ("小火箭关键设置", "① 全局路由选「配置」不能选「代理」；② 分流规则放在列表最上面、FINAL 之前；③ 订阅配置改不了时复制本地副本再改；④ 分片 CDN 域名与源站不同，App 诊断面板会给出要补的规则。"),
+            ("接口代理（免开关 VPN）", "「我的 → 网络与 VPN → 接口代理」填你自己的 SOCKS5/HTTP 代理后，搜片/测活/详情走代理、播放直连，不用再开关小火箭；填完点「测试代理连通性」验证。"),
+            ("生成分流规则", "到「我的 → 网络与 VPN」可按当前源自动生成小火箭规则并逐条复制。"),
+        ]),
+        Node(title: "播放不了时排查", icon: "wrench.and.screwdriver.fill", children: [
+            ("自动诊断", "播放失败先自动诊断：提取全部集数与每条线路首尾集的分片/密钥 CDN 域名、http 自动升级 https、自动切换能播线路并保留进度（设置里可关）、网页播放页线路自动跳过并标注。"),
+            ("诊断面板补规则", "全部线路失败时面板逐条列出 DOMAIN-SUFFIX,域名,DIRECT，复制加进小火箭（最上面、FINAL 之前），再点「已加好规则，重试播放」；也能一键换源搜同名片同集续播。"),
+            ("连接被断开 -1005", "网页版正常 App 不行，是手机直连在半路被断。关小火箭测活、不行再全局代理测，哪种通就把该源接口域名改成对应 DIRECT/PROXY，分片 CDN 保持 DIRECT。"),
+            ("403 / 连不上源站", "App 已带浏览器式请求头并换策略重试；仍被拒多为防盗链/地区限制，确认分流或换源。"),
+            ("有声无画或反之", "源站编码问题，换线路或换源。列表加载失败但能搜：到源管理测活停用坏源。"),
+        ]),
+        Node(title: "个性化与液态玻璃", icon: "paintpalette.fill", children: [
+            ("设置总览", "「我的 → 个性化设置」：一键预设、设置搜索、实时预览；外观、布局海报、首页搜索、播放清晰度、画面比例与本机屏幕、播放器行为、备份重置共 7 组，实时生效保存在本机。"),
+            ("底部液态玻璃滑块", "选中项后一颗玻璃胶囊，静止时仅选中项高亮；按住底栏拖动可拖着滑块切页，拖动中图标按距离放大、镜片按速度拉伸，松手吸附最近标签。设置里可换柔和色块或关闭。"),
+            ("备份与重置", "设置里可导出/导入源与偏好备份，覆盖安装前建议先导出一份兜底。"),
+        ]),
+        Node(title: "安装、更新与续签", icon: "iphone", children: [
+            ("打开方式", "原生 App，签名安装后从主屏幕图标直接打开，不需要 Safari。"),
+            ("检查更新", "「我的 → 检查更新」查看 GitHub 最新版；SideStore 添加订阅源后可一键更新，数据保留。"),
+            ("7 天续签", "免费 Apple ID 签名 7 天过期，SideStore 可自动续签；续签/更新时需连 SideStore 本地 VPN（StosVPN/WireGuard），与小火箭冲突时先下载 IPA 再切换 VPN 导入安装。"),
+            ("证书注意", "Sideloadly、iloader、SideStore 各占一张开发证书会互相吊销，只保留 iloader + SideStore 一条链。"),
+        ]),
+    ]}
 
     var body: some View {
         ZStack {
             NatureBackground()
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    guideCard(icon: "play.circle.fill", title: "快速上手") {
-                        guideText("1. 到「我的 → 源管理」添加你有权使用的 Apple CMS V10 接口，地址形如 https://example.invalid/api.php/provide/vod/ ，可先点「测试连接」。本 App 不内置任何影视源。")
-                        guideText("2. 首页聚合所有启用源的最新更新，搜索页跨源并发搜索并合并同名结果。")
-                        guideText("3. 详情页可选线路、选集；播放页支持倍速、清晰度、画面比例、自动连播与断点续播。")
-                        guideText("4. 搜索页底部可粘贴 m3u8/mp4 直达链接直接播放。")
-                    }
-                    guideCard(icon: "shield.lefthalf.filled", title: "VPN 与小火箭分流") {
-                        guideText("原生 App 的请求从你的手机本机直连源站，不经过任何服务器。若开着 VPN 播放不了、关了又打不开其他页面，通常是源站拒绝代理出口 IP：给源站与播放 CDN 域名在小火箭里设 DIRECT 直连即可，开着 VPN 也能播，不用再来回开关。")
-                        guideText("关键点：① 小火箭「全局路由」必须选「配置」，不能选「代理」，否则规则不生效；② 直连规则要放在规则列表最上面、FINAL 之前；③ 订阅配置文件改不了时，先复制一份本地副本再改；④ 视频分片和密钥常在另一个 CDN 域名上，只直连源站域名不够，本 App 打开详情/播放时会自动探测并收集这些域名。")
-                        NavigationLink {
-                            NetworkRulesView()
-                        } label: {
-                            Label("去生成小火箭分流规则", systemImage: "list.bullet.clipboard")
-                        }
-                        .buttonStyle(GlassButtonStyle(prominent: true))
-                    }
-                    guideCard(icon: "wrench.and.screwdriver.fill", title: "播放不了时排查") {
-                        guideText("播放失败时 App 会先自动诊断再处理，不用你先猜：① 提取这部片全部集数、每条线路首尾集实际用到的分片/密钥 CDN 域名；② http 地址自动升级 https 重试；③ 自动切换到能播的其他线路并保留进度（「我的 → 个性化设置 → 播放器行为」里可关）；④ 网页播放页线路（如 /share/ 类地址）自动识别跳过，详情页线路列表会标「网页页」。")
-                        guideText("全部线路都失败时会出现诊断面板：还没进小火箭规则的域名会逐条列出 DOMAIN-SUFFIX,域名,DIRECT，点「复制」逐条加进小火箭（规则列表最上面、FINAL 之前，全局路由选「配置」），加好后点「已加好规则，重试播放」。面板里还能一键换源搜同名片、同集续播。")
-                        guideText("· 分流没问题、个别源播不了：多半是这部片的分片/密钥落在没进规则的 CDN 域名上，按诊断面板补规则即可；面板提示播放列表连不上也是这个原因。")
-                        guideText("· 连接不到源站 / 源站返回 403：App 已带浏览器式请求头并换策略重试；仍被拒多为源站防盗链/地区限制，确认小火箭已给该域名设 DIRECT，或在诊断面板换源。")
-                        guideText("· 提示 The network connection was lost（-1005）：网页版正常、App 不行，是因为网页版由服务器代请求，App 是手机直连，连接在半路被断。先关小火箭测活；不行再开小火箭改全局代理测。哪种能通，就把该源站域名规则改成对应的 DIRECT 或 PROXY（播放分片 CDN 仍保持 DIRECT）。App 已自动重试并互换 http/https 再试。")
-                        guideText("· 有声音没画面或反之：源站编码问题，换线路或换源。")
-                        guideText("· 列表加载失败但能搜：单个源接口异常，到源管理里测活，停用坏源。")
-                    }
-                    guideCard(icon: "rectangle.inset.filled", title: "清晰度与画面比例") {
-                        guideText("清晰度：自动/最高/2160p–360p/最省流，在「我的 → 个性化设置」设默认值，播放页也能随时切换并显示当前实际分辨率与源站档位。多档源会切到对应档位播放；单档源只能限制峰值码率，界面会如实提示。")
-                        guideText("画面比例：原画、1:2、4:3、16:9、21:9、9:16、1:1、本机屏幕、当前窗口、任意自定义宽高；设置里可查看本机屏幕分辨率、倍率与比例。填充方式（完整/铺满/拉伸）、缩放、偏移、亮度/对比度/饱和度也都能调。")
-                    }
-                    guideCard(icon: "paintpalette.fill", title: "个性化设置") {
-                        guideText("「我的 → 个性化设置」：一键预设、设置搜索、实时预览；外观、布局海报、首页搜索、播放清晰度、画面比例与本机屏幕、播放器行为、备份重置共 7 组，能调的都在里面，全部实时生效并保存在本机。")
-                        guideText("底部导航是液态玻璃滑块：选中项后一颗玻璃胶囊，切页弹簧滑动；按住底栏左右拖动可以拖着滑块切换页面，松手吸附到最近的标签。在个性化设置里可换成柔和色块或关闭。")
-                    }
-                    guideCard(icon: "iphone", title: "在手机上打开本站") {
-                        guideText("这是原生 App，签名安装后从主屏幕图标直接打开即可，不需要 Safari，也不会跳到 Muse 网页版。免费 Apple ID 签名 7 天过期需续签（AltStore/SideStore 可自动续签）。")
+                VStack(alignment: .leading, spacing: 12) {
+                    ForEach(nodes) { node in
+                        nodeCard(node)
                     }
                 }
                 .padding(CGFloat(settings.pagePadding))
@@ -53,27 +67,61 @@ struct GuideView: View {
             }
         }
         .navigationTitle("使用说明")
+        .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
     }
 
-    private func guideCard<Content: View>(icon: String, title: String,
-                                          @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                Image(systemName: icon).foregroundStyle(settings.accent)
-                SectionTitle(text: title)
+    private func nodeCard(_ node: Node) -> some View {
+        let isOpen = expanded.contains(node.title)
+        return VStack(alignment: .leading, spacing: 0) {
+            Button {
+                withAnimation(.spring(response: 0.38, dampingFraction: 0.85)) {
+                    if isOpen { expanded.remove(node.title) }
+                    else { expanded.insert(node.title) }
+                }
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: node.icon).foregroundStyle(settings.accent)
+                    Text(node.title)
+                        .font(.system(size: 16 * settings.fontScale, weight: .semibold))
+                        .foregroundStyle(.primary)
+                    Spacer()
+                    Text("\(node.children.count) 项")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color.primary.opacity(0.55))
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Color.primary.opacity(0.55))
+                        .rotationEffect(.degrees(isOpen ? 90 : 0))
+                }
+                .padding(16)
+                .contentShape(Rectangle())
             }
-            content()
+            .buttonStyle(.plain)
+            if isOpen {
+                VStack(alignment: .leading, spacing: 12) {
+                    ForEach(Array(node.children.enumerated()), id: \.offset) { _, child in
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(spacing: 7) {
+                                Circle().fill(settings.accent).frame(width: 6, height: 6)
+                                Text(child.0)
+                                    .font(.system(size: 14 * settings.fontScale, weight: .semibold))
+                                    .foregroundStyle(.primary)
+                            }
+                            Text(child.1)
+                                .font(.system(size: 13.5 * settings.fontScale))
+                                .foregroundStyle(Color.primary.opacity(0.82))
+                                .lineSpacing(4)
+                                .padding(.leading, 13)
+                        }
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 16)
+            }
         }
-        .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .glassCard()
-    }
-
-    private func guideText(_ text: String) -> some View {
-        Text(text)
-            .font(.system(size: 13.5 * settings.fontScale))
-            .foregroundStyle(.primary.opacity(0.85))
-            .lineSpacing(4)
     }
 }
 
@@ -114,6 +162,8 @@ struct NetworkRulesView: View {
             }
         }
         .navigationTitle("网络与 VPN")
+        .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
     }
 
     private var apiProxyCard: some View {

@@ -82,7 +82,7 @@ struct ContentView: View {
             }
             glassTabBar
                 .padding(.horizontal, 18)
-                .padding(.bottom, 2)   // 整体下移贴近底部，与屏幕边缘更协调
+                .padding(.bottom, -14)   // 沉入安全区下缘，像系统标签栏一样贴底
         }
     }
 
@@ -181,10 +181,11 @@ struct ContentView: View {
             // 偏透明底栏：iOS 26 用 clear 液态玻璃，内容透出来；
             // 低版本用更薄的材质 + 低不透明度近似
             if #available(iOS 26.0, *) {
-                Capsule().fill(Color.clear)
-                    .glassEffect(.clear, in: Capsule())
+                // regular 玻璃 + 一层薄底色，保证文字可读又保留通透感
+                Capsule().fill(Color.primary.opacity(0.08))
+                    .glassEffect(.regular, in: Capsule())
             } else {
-                Capsule().fill(.ultraThinMaterial.opacity(0.55))
+                Capsule().fill(.regularMaterial.opacity(0.92))
             }
         }
         .overlay(
@@ -207,7 +208,7 @@ struct ContentView: View {
             // iOS 26 原生液态玻璃：真实折射 + 交互形变，与系统文件 App 同源效果
             Capsule()
                 .fill(Color.clear)
-                .glassEffect(.clear.interactive(), in: Capsule())
+                .glassEffect(.regular.interactive(), in: Capsule())
                 .overlay(
                     Capsule().stroke(
                         AngularGradient(colors: [Color.white.opacity(0.9),

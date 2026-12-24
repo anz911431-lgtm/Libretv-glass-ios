@@ -6,23 +6,28 @@ struct PosterImage: View {
     var cornerRadius: CGFloat = 14
 
     var body: some View {
-        AsyncImage(url: URL(string: urlString)) { phase in
-            switch phase {
-            case .success(let image):
-                image.resizable().scaledToFill()
-            case .failure:
-                placeholder
-            case .empty:
-                ZStack {
-                    Color.primary.opacity(0.06)
-                    ProgressView()
+        // 先用透明占位钉死宽高比，再把图片铺满裁剪，
+        // 避免 AsyncImage 按原图尺寸撑爆网格列宽导致卡片重叠
+        Color.clear
+            .aspectRatio(settings.posterRatio.value, contentMode: .fit)
+            .overlay {
+                AsyncImage(url: URL(string: urlString)) { phase in
+                    switch phase {
+                    case .success(let image):
+                        image.resizable().scaledToFill()
+                    case .failure:
+                        placeholder
+                    case .empty:
+                        ZStack {
+                            Color.primary.opacity(0.06)
+                            ProgressView()
+                        }
+                    @unknown default:
+                        placeholder
+                    }
                 }
-            @unknown default:
-                placeholder
             }
-        }
-        .aspectRatio(settings.posterRatio.value, contentMode: .fit)
-        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
     }
 
     private var placeholder: some View {
@@ -48,6 +53,7 @@ struct VideoCard: View {
                 if settings.showSourceBadge {
                     Text(item.sourceName)
                         .font(.system(size: 10, weight: .semibold))
+                        .lineLimit(1)
                         .foregroundStyle(Color.white)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 3)
@@ -63,6 +69,7 @@ struct VideoCard: View {
                                 .font(.system(size: 10, weight: .medium))
                                 .foregroundStyle(Color.white)
                                 .lineLimit(1)
+                                .truncationMode(.tail)
                                 .padding(.horizontal, 7)
                                 .padding(.vertical, 3)
                                 .background(Capsule().fill(settings.accent.opacity(0.88)))
@@ -71,15 +78,21 @@ struct VideoCard: View {
                     }
                 }
             }
+            // 标题固定两行高、副标题固定一行高，所有卡片等高对齐
             Text(item.name)
                 .font(.system(size: 14 * settings.fontScale, weight: .semibold))
                 .lineLimit(2)
+                .truncationMode(.tail)
                 .foregroundStyle(.primary)
-            if settings.showSubtitle, !item.subtitle.isEmpty {
-                Text(item.subtitle)
+                .frame(maxWidth: .infinity, minHeight: 36 * settings.fontScale,
+                       alignment: .topLeading)
+            if settings.showSubtitle {
+                Text(item.subtitle.isEmpty ? " " : item.subtitle)
                     .font(.system(size: 11.5 * settings.fontScale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.primary.opacity(0.72))
                     .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .padding(CGFloat(settings.cardPadding))
@@ -94,7 +107,7 @@ struct VideoGrid: View {
     var body: some View {
         LazyVGrid(
             columns: Array(repeating: GridItem(.flexible(), spacing: CGFloat(settings.gridSpacing)),
-                           count: max(2, min(settings.posterColumns, 5))),
+                           count: max(2, min(settings.posterColumns, 5)), alignment: .top),
             spacing: CGFloat(settings.gridSpacing) + 2
         ) {
             ForEach(items) { item in

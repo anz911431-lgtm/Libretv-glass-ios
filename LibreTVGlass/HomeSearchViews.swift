@@ -54,6 +54,8 @@ struct HomeView: View {
             .refreshable { await reload() }
         }
         .navigationTitle("LibreTV Glass")
+        .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 NavigationLink {
@@ -268,6 +270,8 @@ struct SearchView: View {
             }
         }
         .navigationTitle("搜索")
+        .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
     }
 
     private var searchBar: some View {

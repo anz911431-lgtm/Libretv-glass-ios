@@ -8,8 +8,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.1.12"
-    CURRENT_PROJECT_VERSION: "13"
+    MARKETING_VERSION: "1.2.0"
+    CURRENT_PROJECT_VERSION: "14"
     TARGETED_DEVICE_FAMILY: "1,2"
 targets:
   LibreTVGlass:
@@ -23,6 +23,8 @@ targets:
       properties:
         CFBundleDisplayName: "LibreTV Glass"
         CFBundleName: LibreTVGlass
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         UILaunchScreen: {}
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false

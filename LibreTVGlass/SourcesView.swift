@@ -40,6 +40,8 @@ struct SourcesView: View {
             }
         }
         .navigationTitle("源管理")
+        .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
@@ -198,6 +200,8 @@ struct SourceEditView: View {
                 }
             }
             .navigationTitle(source == nil ? "添加源" : "编辑源")
+        .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

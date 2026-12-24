@@ -92,6 +92,7 @@ struct PlayerView: View {
     @State private var crossSourceSearching = false
     @State private var crossSourceMessage: String? = nil
     @State private var playlistProbeGeneration = 0
+    @State private var isFullscreen = false
 
     private let rates: [Double] = [0.75, 1.0, 1.25, 1.5, 2.0, 3.0]
 
@@ -110,6 +111,61 @@ struct PlayerView: View {
                     episodeList
                 }
             }
+        }
+        .fullScreenCover(isPresented: $isFullscreen) {
+            ZStack {
+                Color.black.ignoresSafeArea()
+                if let player {
+                    PlayerLayerView(player: player,
+                                    fillMode: settings.fillMode,
+                                    scale: settings.videoScale,
+                                    offsetX: settings.videoOffsetX,
+                                    offsetY: settings.videoOffsetY)
+                        .ignoresSafeArea()
+                        .onTapGesture { togglePlayPause() }
+                }
+                VStack {
+                    HStack {
+                        Spacer()
+                        Button {
+                            isFullscreen = false
+                            setLandscape(false)
+                        } label: {
+                            Image(systemName: "arrow.down.right.and.arrow.up.left")
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .padding(12)
+                                .background(Circle().fill(Color.black.opacity(0.45)))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    Spacer()
+                    HStack(spacing: 22) {
+                        Button { seek(by: -settings.skipSeconds) } label: {
+                            Image(systemName: "gobackward").font(.system(size: 22)).foregroundStyle(.white)
+                        }
+                        Button { togglePlayPause() } label: {
+                            Image(systemName: isPlaying ? "pause.circle.fill" : "play.circle.fill")
+                                .font(.system(size: 42)).foregroundStyle(.white)
+                        }
+                        Button { seek(by: settings.skipSeconds) } label: {
+                            Image(systemName: "goforward").font(.system(size: 22)).foregroundStyle(.white)
+                        }
+                        if context.hasNext {
+                            Button { playNext() } label: {
+                                Label("下一集", systemImage: "forward.end.fill")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 12).padding(.vertical, 7)
+                                    .background(Capsule().fill(settings.accent))
+                            }.buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.bottom, 18)
+                }
+                .padding(.horizontal, 16)
+            }
+            .statusBarHidden(true)
         }
         .onAppear {
             rate = settings.defaultRate
@@ -204,6 +260,14 @@ struct PlayerView: View {
         .aspectRatio(ratio, contentMode: .fit)
         .frame(maxWidth: .infinity)
         .clipped()
+    }
+
+    private func setLandscape(_ landscape: Bool) {
+        guard let scene = UIApplication.shared.connectedScenes
+            .first(where: { $0.activationState == .foregroundActive }) as? UIWindowScene
+        else { return }
+        scene.requestGeometryUpdate(
+            .iOS(interfaceOrientations: landscape ? .landscape : .portrait))
     }
 
     private func containerRatio(windowSize: CGSize) -> CGFloat {
@@ -445,6 +509,18 @@ struct PlayerView: View {
                 Spacer()
                 qualityMenu
                 aspectMenu
+                Button {
+                    isFullscreen = true
+                    setLandscape(true)
+                } label: {
+                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .background(Capsule().fill(Color.white.opacity(0.16)))
+                }
+                .buttonStyle(.plain)
                 if context.hasNext {
                     Button {
                         playNext()
