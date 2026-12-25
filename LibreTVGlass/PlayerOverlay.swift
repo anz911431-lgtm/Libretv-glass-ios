@@ -188,7 +188,8 @@ struct PlayerOverlay: View {
             if panel != nil {
                 try? await Task.sleep(nanoseconds: 3_000_000_000)
             }
-            guard !Task.isCancelled, isPlayingNow, scrubbing == nil else { return }
+            // 音量面板由系统滑块接管触摸，感知不到拖动，所以点画面才收起
+            guard !Task.isCancelled, isPlayingNow, scrubbing == nil, panel != .volume else { return }
             visible = false
             panel = nil
         }

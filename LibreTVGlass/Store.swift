@@ -170,12 +170,25 @@ extension AppStore {
         for source in backup.sources where !sources.contains(where: { $0.apiURL == source.apiURL }) {
             sources.append(source); addedSources += 1
         }
-        var favMap = Dictionary(uniqueKeysWithValues: favorites.map { ($0.id, $0) })
-        for fav in backup.favorites { favMap[fav.id] = fav }
-        favorites = Array(favMap.values)
-        var histMap = Dictionary(uniqueKeysWithValues: history.map { ($0.id, $0) })
-        for item in backup.history { histMap[item.id] = item }
-        history = Array(histMap.values).sorted { $0.updatedAt > $1.updatedAt }
+        // 备份里的同 id 条目覆盖本机；原有顺序不变，新增的排在后面
+        var mergedFavorites = favorites
+        for fav in backup.favorites {
+            if let i = mergedFavorites.firstIndex(where: { $0.id == fav.id }) {
+                mergedFavorites[i] = fav
+            } else {
+                mergedFavorites.append(fav)
+            }
+        }
+        favorites = mergedFavorites
+        var mergedHistory = history
+        for item in backup.history {
+            if let i = mergedHistory.firstIndex(where: { $0.id == item.id }) {
+                mergedHistory[i] = item
+            } else {
+                mergedHistory.append(item)
+            }
+        }
+        history = Array(mergedHistory.sorted { $0.updatedAt > $1.updatedAt }.prefix(200))
         for host in backup.discoveredHosts where !discoveredHosts.contains(host) {
             discoveredHosts.append(host)
         }

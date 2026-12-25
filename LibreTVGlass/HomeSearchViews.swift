@@ -330,7 +330,7 @@ struct HomeView: View {
                         }
                     }
                     for await (id, cats) in group {
-                        categoriesBySource[id] = cats
+                        if !cats.isEmpty { categoriesBySource[id] = cats }
                     }
                 }
             }
@@ -394,18 +394,20 @@ struct HomeView: View {
                 (src.id, fixed.flatMap { matchedCategoryID(for: src, fixed: $0) })
             })
         var added = 0
+        var succeeded = 0
         var seen = Set(items.map { $0.name })
-        await withTaskGroup(of: [VideoItem].self) { group in
+        await withTaskGroup(of: [VideoItem]?.self) { group in
             for src in sources {
                 group.addTask {
                     (try? await Self.fetchPage(
                         client: client, source: src, page: currentPage,
                         fixed: fixed, subtype: subtype,
-                        matchedID: matchedIDs[src.id] ?? nil)) ?? []
+                        matchedID: matchedIDs[src.id] ?? nil))
                 }
             }
-            for await list in group {
-                guard current == generation else { continue }
+            for await result in group {
+                guard current == generation, let list = result else { continue }
+                succeeded += 1
                 for item in list where !seen.contains(item.name) {
                     seen.insert(item.name)
                     items.append(item)
@@ -413,7 +415,12 @@ struct HomeView: View {
                 }
             }
         }
-        if added == 0, current == generation { canLoadMore = false }
+        guard current == generation else { return }
+        if succeeded == 0 {
+            page -= 1
+        } else if added == 0 {
+            canLoadMore = false
+        }
     }
 
     /// 单源一页数据：细分类型走关键词搜索；固定分类优先用匹配到的源分类，
