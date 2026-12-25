@@ -147,8 +147,8 @@ struct HomeView: View {
                let fixed = fixedCategories.first(where: { $0.name == selectedFixed }) {
                 subtypePanel(fixed)
                     .transition(.opacity
-                        .combined(with: .scale(scale: 0.96, anchor: .leading))
-                        .combined(with: .move(edge: .leading)))
+                        .combined(with: .scale(scale: 0.92, anchor: .top))
+                        .combined(with: .move(edge: .top)))
             }
         }
         .animation(.spring(response: 0.4, dampingFraction: 0.82),
@@ -199,14 +199,14 @@ struct HomeView: View {
         subtypeChips(fixed)
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .frame(height: 48)   // 固定一行高，细分横向滚动，展开只横向伸展
+            .frame(maxWidth: .infinity, alignment: .leading)   // 高度随纵向网格自适应，纵向展开
             .modifier(SubtypePanelGlass(namespace: glassNamespace))
     }
 
     private func subtypeChips(_ fixed: FixedCategory) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 7) {
+        // 纵向多行网格排列：自适应列宽，自动换行
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 64), spacing: 7)],
+                  alignment: .leading, spacing: 7) {
                 ForEach(fixed.subtypes, id: \.self) { subtype in
                     Button {
                         withAnimation(.spring(response: 0.38, dampingFraction: 0.8)) {
@@ -223,6 +223,7 @@ struct HomeView: View {
                                              : Color.primary.opacity(0.75))
                             .padding(.horizontal, 12)
                             .padding(.vertical, 6)
+                            .frame(maxWidth: .infinity)
                             .background(
                                 Capsule().fill(selectedSubtype == subtype
                                                ? AnyShapeStyle(settings.accent.opacity(0.22))
