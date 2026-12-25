@@ -496,24 +496,8 @@ struct PlayerView: View {
 
     private var controls: some View {
         VStack(spacing: 12) {
-            // 播放/快退快进/下一集
-            HStack(spacing: 14) {
-                Button { seek(by: -settings.skipSeconds) } label: {
-                    Image(systemName: "gobackward")
-                        .font(.system(size: 19))
-                        .foregroundStyle(.white)
-                }
-                Button { togglePlayPause() } label: {
-                    Image(systemName: isPlaying ? "pause.circle.fill" : "play.circle.fill")
-                        .font(.system(size: 36))
-                        .foregroundStyle(.white)
-                }
-                Button { seek(by: settings.skipSeconds) } label: {
-                    Image(systemName: "goforward")
-                        .font(.system(size: 19))
-                        .foregroundStyle(.white)
-                }
-                Spacer()
+            // 清晰度 / 画面比例 / 全屏 / 下一集：等宽等高横排，文字不竖排
+            HStack(spacing: 10) {
                 qualityMenu
                 aspectMenu
                 Button {
@@ -522,8 +506,7 @@ struct PlayerView: View {
                     Image(systemName: "arrow.up.left.and.arrow.down.right")
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(.white)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 7)
+                        .frame(maxWidth: .infinity, minHeight: 36)
                         .background(Capsule().fill(Color.white.opacity(0.16)))
                 }
                 .buttonStyle(.plain)
@@ -534,8 +517,9 @@ struct PlayerView: View {
                         Label("下一集", systemImage: "forward.end.fill")
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(.white)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 7)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .frame(maxWidth: .infinity, minHeight: 36)
                             .background(Capsule().fill(settings.accent))
                     }
                     .buttonStyle(.plain)
