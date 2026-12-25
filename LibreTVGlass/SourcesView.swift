@@ -65,9 +65,11 @@ struct SourcesView: View {
                         .foregroundStyle(.secondary)
                 }
                 .padding(16)
-                .padding(.bottom, 96)
+                .padding(.bottom, 24)
             }
         }
+        .scrollDismissesKeyboard(.interactively)
+        .dismissKeyboardOnTap()
         .navigationTitle("源管理")
         .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)

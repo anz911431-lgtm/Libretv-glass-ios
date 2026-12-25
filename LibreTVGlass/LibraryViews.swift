@@ -99,7 +99,7 @@ struct FavoritesView: View {
                     }
                 }
                 .padding(16)
-                .padding(.bottom, 96)
+                .padding(.bottom, 24)
             }
         }
         .navigationTitle("收藏")
@@ -165,8 +165,8 @@ struct FavoritesView: View {
 
     private var gridContent: some View {
         LazyVGrid(
-            columns: Array(repeating: GridItem(.flexible(), spacing: CGFloat(settings.gridSpacing), alignment: .top),
-                           count: max(2, min(settings.posterColumns, 5))),
+            columns: Array(repeating: GridItem(.flexible(), spacing: CGFloat(settings.gridSpacing)),
+                           count: max(2, min(settings.posterColumns, 5)), alignment: .top),
             spacing: CGFloat(settings.gridSpacing) + 2
         ) {
             ForEach(sortedFavorites) { favorite in
@@ -278,7 +278,7 @@ struct HistoryView: View {
                     }
                 }
                 .padding(16)
-                .padding(.bottom, 96)
+                .padding(.bottom, 24)
             }
         }
         .navigationTitle("历史")
@@ -352,8 +352,8 @@ struct HistoryView: View {
 
     private var gridContent: some View {
         LazyVGrid(
-            columns: Array(repeating: GridItem(.flexible(), spacing: CGFloat(settings.gridSpacing), alignment: .top),
-                           count: max(2, min(settings.posterColumns, 5))),
+            columns: Array(repeating: GridItem(.flexible(), spacing: CGFloat(settings.gridSpacing)),
+                           count: max(2, min(settings.posterColumns, 5)), alignment: .top),
             spacing: CGFloat(settings.gridSpacing) + 2
         ) {
             ForEach(sortedHistory) { entry in

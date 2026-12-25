@@ -63,7 +63,7 @@ struct GuideView: View {
                     }
                 }
                 .padding(CGFloat(settings.pagePadding))
-                .padding(.bottom, 96)
+                .padding(.bottom, 24)
             }
         }
         .navigationTitle("使用说明")
@@ -159,7 +159,7 @@ struct NetworkRulesView: View {
                     hostsCard
                 }
                 .padding(CGFloat(settings.pagePadding))
-                .padding(.bottom, 96)
+                .padding(.bottom, 24)
             }
         }
         .scrollDismissesKeyboard(.interactively)

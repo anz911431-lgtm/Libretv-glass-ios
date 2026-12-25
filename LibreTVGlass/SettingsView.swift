@@ -26,7 +26,7 @@ struct SettingsView: View {
                     if matches("备份 导出 导入 重置 恢复默认") { backupSection }
                 }
                 .padding(CGFloat(settings.pagePadding))
-                .padding(.bottom, 96)
+                .padding(.bottom, 24)
             }
         }
         .navigationTitle("个性化设置")
@@ -178,7 +178,7 @@ struct SettingsView: View {
                       value: $settings.tabBarOpacity, range: 0.3...1, step: 0.01)
             toggleRow(title: "底栏显示文字", subtitle: "关掉只显示图标",
                       isOn: $settings.tabBarLabels)
-            rowLabel("底部液态玻璃滑块")
+            rowLabel("底部滑块样式（旧版保留，原生底栏下不生效）")
             GlassSegmented(
                 options: TabSliderStyle.allCases.map { (value: $0, label: $0.label) },
                 selection: $settings.tabSliderStyle
@@ -446,8 +446,7 @@ struct MineView: View {
                             GuideView()
                         } label: {
                             menuRow(icon: "book.fill",
-                                    title: "使用说明",
-                                    subtitle: "快速上手、网络配置、播放排查")
+                                    title: "使用说明")
                         }
                         .buttonStyle(.plain)
                         Divider().padding(.leading, 70)
@@ -455,10 +454,7 @@ struct MineView: View {
                             SourcesView()
                         } label: {
                             menuRow(icon: "antenna.radiowaves.left.and.right",
-                                    title: "源管理",
-                                    subtitle: store.sources.isEmpty
-                                        ? "还没有添加影视源"
-                                        : "\(store.enabledSources.count)/\(store.sources.count) 个源启用中")
+                                    title: "源管理")
                         }
                         .buttonStyle(.plain)
                         Divider().padding(.leading, 70)
@@ -466,8 +462,7 @@ struct MineView: View {
                             NetworkRulesView()
                         } label: {
                             menuRow(icon: "shield.lefthalf.filled",
-                                    title: "网络配置",
-                                    subtitle: "小火箭分流规则生成与指引")
+                                    title: "网络配置")
                         }
                         .buttonStyle(.plain)
                         Divider().padding(.leading, 70)
@@ -475,17 +470,7 @@ struct MineView: View {
                             SettingsView()
                         } label: {
                             menuRow(icon: "paintpalette.fill",
-                                    title: "个性化设置",
-                                    subtitle: "预设、外观、清晰度、比例，全部可调")
-                        }
-                        .buttonStyle(.plain)
-                        Divider().padding(.leading, 70)
-                        NavigationLink {
-                            TuningView()
-                        } label: {
-                            menuRow(icon: "slider.horizontal.3",
-                                    title: "调参面板",
-                                    subtitle: "滑块手感与动画参数，实时可调")
+                                    title: "个性化设置")
                         }
                         .buttonStyle(.plain)
                         Divider().padding(.leading, 70)
@@ -500,7 +485,7 @@ struct MineView: View {
                         .padding(.horizontal, 4)
                 }
                 .padding(CGFloat(settings.pagePadding))
-                .padding(.bottom, 96)
+                .padding(.bottom, 24)
             }
         }
         .navigationTitle("我的")
@@ -524,9 +509,11 @@ struct MineView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("检查更新")
                         .font(.system(size: 16 * settings.fontScale, weight: .semibold))
-                    Text(updateMessage ?? "当前版本 v\(currentVersion)")
-                        .font(.system(size: 12.5 * settings.fontScale))
-                        .foregroundStyle(.secondary)
+                    if let updateMessage {
+                        Text(updateMessage)
+                            .font(.system(size: 12.5 * settings.fontScale))
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 Spacer()
                 if checkingUpdate {
@@ -618,7 +605,7 @@ struct MineView: View {
         .frame(maxWidth: .infinity)
     }
 
-    private func menuRow(icon: String, title: String, subtitle: String) -> some View {
+    private func menuRow(icon: String, title: String) -> some View {
         HStack(spacing: 14) {
             Image(systemName: icon)
                 .font(.system(size: 19))
@@ -629,14 +616,9 @@ struct MineView: View {
                         .fill(LinearGradient(colors: [settings.accent.opacity(0.75), settings.accent],
                                              startPoint: .topLeading, endPoint: .bottomTrailing))
                 )
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title)
-                    .font(.system(size: 16 * settings.fontScale, weight: .semibold))
-                    .foregroundStyle(.primary)
-                Text(subtitle)
-                    .font(.system(size: 12.5 * settings.fontScale))
-                    .foregroundStyle(.secondary)
-            }
+            Text(title)
+                .font(.system(size: 16 * settings.fontScale, weight: .semibold))
+                .foregroundStyle(.primary)
             Spacer()
             Image(systemName: "chevron.right")
                 .foregroundStyle(.secondary)

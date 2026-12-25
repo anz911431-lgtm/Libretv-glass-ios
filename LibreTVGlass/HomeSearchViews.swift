@@ -59,7 +59,6 @@ struct HomeView: View {
             NatureBackground()
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    header
                     if store.enabledSources.isEmpty {
                         EmptyStateView(
                             icon: "antenna.radiowaves.left.and.right",
@@ -89,7 +88,7 @@ struct HomeView: View {
                     }
                 }
                 .padding(CGFloat(settings.pagePadding))
-                .padding(.bottom, 96)
+                .padding(.bottom, 24)
             }
             .scrollDismissesKeyboard(.interactively)
             .refreshable { await reload() }
@@ -120,19 +119,6 @@ struct HomeView: View {
             + "|\(settings.homeAggregateAll)|\(settings.homeSort)"
     }
 
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("林间放映室")
-                .font(.system(size: 28 * settings.fontScale, weight: .bold, design: .rounded))
-            Text(store.enabledSources.isEmpty
-                 ? "添加影视源后开始观看"
-                 : "来自 \(store.enabledSources.count) 个源的最新更新")
-                .font(.system(size: 13.5 * settings.fontScale))
-                .foregroundStyle(.secondary)
-        }
-        .padding(.top, 4)
-    }
-
     private var sourcesToLoad: [MediaSource] {
         settings.homeAggregateAll
             ? store.enabledSources
@@ -161,8 +147,8 @@ struct HomeView: View {
                let fixed = fixedCategories.first(where: { $0.name == selectedFixed }) {
                 subtypePanel(fixed)
                     .transition(.opacity
-                        .combined(with: .scale(scale: 0.92, anchor: .top))
-                        .combined(with: .move(edge: .top)))
+                        .combined(with: .scale(scale: 0.96, anchor: .leading))
+                        .combined(with: .move(edge: .leading)))
             }
         }
         .animation(.spring(response: 0.4, dampingFraction: 0.82),
@@ -212,8 +198,9 @@ struct HomeView: View {
     private func subtypePanel(_ fixed: FixedCategory) -> some View {
         subtypeChips(fixed)
             .padding(.horizontal, 12)
-            .padding(.vertical, 10)
+            .padding(.vertical, 8)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(height: 48)   // 固定一行高，细分横向滚动，展开只横向伸展
             .modifier(SubtypePanelGlass(namespace: glassNamespace))
     }
 
@@ -232,13 +219,13 @@ struct HomeView: View {
                             .font(.system(size: 12.5 * settings.fontScale,
                                           weight: selectedSubtype == subtype ? .bold : .regular))
                             .foregroundStyle(selectedSubtype == subtype
-                                             ? Color.white
+                                             ? settings.accent
                                              : Color.primary.opacity(0.75))
                             .padding(.horizontal, 12)
                             .padding(.vertical, 6)
                             .background(
                                 Capsule().fill(selectedSubtype == subtype
-                                               ? AnyShapeStyle(settings.accent.opacity(0.85))
+                                               ? AnyShapeStyle(settings.accent.opacity(0.22))
                                                : AnyShapeStyle(.ultraThinMaterial))
                             )
                             .overlay(Capsule().stroke(Color.white.opacity(0.35), lineWidth: 0.5))
@@ -259,7 +246,7 @@ struct HomeView: View {
             Text(name)
                 .font(.system(size: 13.5 * settings.fontScale,
                               weight: selected ? .bold : .regular))
-                .foregroundStyle(selected ? Color.white : Color.primary.opacity(0.8))
+                .foregroundStyle(selected ? settings.accent : Color.primary.opacity(0.8))
                 .padding(.horizontal, 15)
                 .padding(.vertical, 8)
                 .background {
@@ -267,15 +254,15 @@ struct HomeView: View {
                         // 液态高亮在分类间平滑滑动过渡；iOS 26 用原生玻璃
                         // 并与细分面板同 union id 融合形变
                         if #available(iOS 26.0, *) {
-                            Capsule().fill(settings.accent.opacity(0.85))
-                                .glassEffect(.regular.tint(settings.accent),
+                            Capsule().fill(settings.accent.opacity(0.22))
+                                .glassEffect(.regular.tint(settings.accent.opacity(0.35)),
                                              in: Capsule())
                                 .glassEffectUnion(id: "categoryMorph",
                                                   namespace: glassNamespace)
                                 .matchedGeometryEffect(id: "categoryHighlight",
                                                        in: chipNamespace)
                         } else {
-                            Capsule().fill(settings.accent)
+                            Capsule().fill(settings.accent.opacity(0.22))
                                 .matchedGeometryEffect(id: "categoryHighlight",
                                                        in: chipNamespace)
                         }
@@ -500,7 +487,7 @@ struct SearchView: View {
                     DirectPlayView()
                 }
                 .padding(CGFloat(settings.pagePadding))
-                .padding(.bottom, 96)
+                .padding(.bottom, 24)
             }
             .scrollDismissesKeyboard(.interactively)
             .dismissKeyboardOnTap()
