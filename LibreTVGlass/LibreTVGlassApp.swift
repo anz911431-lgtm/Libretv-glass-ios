@@ -53,6 +53,7 @@ struct ContentView: View {
     @State private var dragCenterX: CGFloat? = nil
     /// 拖动速度（pt/s），驱动镜片速度拉伸（qyin-liquid-glass: 快滑拉长变窄）
     @State private var dragVelocity: CGFloat = 0
+    @State private var snappedIndex: Int? = nil   // 拖动中已磁吸悬停的选项
     @State private var lastDragSample: (x: CGFloat, time: Date)? = nil
 
     var body: some View {
@@ -162,7 +163,31 @@ struct ContentView: View {
                             }
                         }
                         lastDragSample = (newCenter, now)
-                        dragCenterX = newCenter
+                        // 自动悬停（磁吸）：滑块接近某选项中心时，
+                        // 不等松手就自动吸附悬停到该选项上并轻震一下；
+                        // 手指明显拖离（超过 55% 项宽）才解除吸附继续跟随。
+                        let rawIdx = (newCenter - 6 - itemWidth / 2) / (itemWidth + 2)
+                        let nearest = min(max(Int(rawIdx.rounded()), 0),
+                                          AppTab.allCases.count - 1)
+                        let nearestCenter = 6 + itemWidth / 2 + CGFloat(nearest) * (itemWidth + 2)
+                        let distance = abs(newCenter - nearestCenter)
+                        if let snapped = snappedIndex {
+                            let snappedCenter = 6 + itemWidth / 2 + CGFloat(snapped) * (itemWidth + 2)
+                            if abs(newCenter - snappedCenter) > itemWidth * 0.55 {
+                                snappedIndex = nil
+                                dragCenterX = newCenter
+                            } else {
+                                dragCenterX = snappedCenter
+                            }
+                        } else if distance < itemWidth * 0.34 {
+                            snappedIndex = nearest
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            withAnimation(.spring(response: 0.28, dampingFraction: 0.78)) {
+                                dragCenterX = nearestCenter
+                            }
+                        } else {
+                            dragCenterX = newCenter
+                        }
                     }
                     .onEnded { _ in
                         guard settings.tabSliderStyle == .liquid,
@@ -170,6 +195,16 @@ struct ContentView: View {
                         // 松手判定：滑块中心越过与邻近目标距离的约 1/3，
                         // 就吸附到移动方向的邻近选项并切换；未达到则回弹原选项。
                         // 拖动中不切换页面，松手才切换。
+                        if let snapped = snappedIndex {
+                            withAnimation(.spring(response: 0.42, dampingFraction: 0.72)) {
+                                tab = AppTab.allCases[snapped]
+                                dragCenterX = nil
+                                dragVelocity = 0
+                                lastDragSample = nil
+                                snappedIndex = nil
+                            }
+                            return
+                        }
                         let raw = (x - 6 - itemWidth / 2) / (itemWidth + 2)
                         let current = CGFloat(selectedIndex)
                         var target = selectedIndex
@@ -184,6 +219,7 @@ struct ContentView: View {
                             dragCenterX = nil
                             dragVelocity = 0
                             lastDragSample = nil
+                            snappedIndex = nil
                         }
                     }
             )
