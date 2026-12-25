@@ -48,6 +48,7 @@ enum AppTab: String, CaseIterable, Identifiable {
 
 struct ContentView: View {
     @EnvironmentObject private var settings: SettingsStore
+    @ObservedObject private var tuning = TuningStore.shared
     @State private var tab: AppTab = .home
     /// 拖动底部滑块时手指的中心 x（底栏坐标系）；nil 表示未拖动
     @State private var dragCenterX: CGFloat? = nil
@@ -106,8 +107,8 @@ struct ContentView: View {
                         .frame(width: itemWidth, height: 52)
                         // 拖动时放大变透、横向液体拉伸
                         // 按住原地鼓起溢出栏体；快滑时按速度拉长变窄（qyin 运动参数）
-                        .scaleEffect(x: dragging ? 1.10 + min(abs(dragVelocity) / 2600, 0.22) : 1.0,
-                                     y: dragging ? 1.30 - min(abs(dragVelocity) / 5200, 0.12) : 1.0)
+                        .scaleEffect(x: dragging ? tuning.dragScaleX + min(abs(dragVelocity) / 2600, 0.22) : 1.0,
+                                     y: dragging ? tuning.dragScaleY - min(abs(dragVelocity) / 5200, 0.12) : 1.0)
                         .opacity(dragging ? 0.92 : 1.0)
                         .offset(x: center - itemWidth / 2, y: 0)   // ZStack 纵向居中，y 偏移会让滑块下沉出栏外
                 }
@@ -120,7 +121,7 @@ struct ContentView: View {
                                                AppTab.allCases.count - 1)
                         let covered = index == coveredIndex
                         Button {
-                            withAnimation(.spring(response: 0.42, dampingFraction: 0.72)) {
+                            withAnimation(.spring(response: tuning.tabSpringResponse, dampingFraction: tuning.tabSpringDamping)) {
                                 tab = item
                             }
                         } label: {
@@ -137,7 +138,7 @@ struct ContentView: View {
                                              : (covered
                                                 ? settings.accent
                                                 : Color.primary.opacity(0.62)))
-                            .scaleEffect(covered ? (dragging ? 1.18 : 1.08) : 1.0)
+                            .scaleEffect(covered ? (dragging ? tuning.iconDragScale : tuning.iconRestScale) : 1.0)
                             .frame(width: itemWidth, height: 52)
                             .contentShape(Rectangle())
                         }
@@ -173,16 +174,16 @@ struct ContentView: View {
                         let distance = abs(newCenter - nearestCenter)
                         if let snapped = snappedIndex {
                             let snappedCenter = 6 + itemWidth / 2 + CGFloat(snapped) * (itemWidth + 2)
-                            if abs(newCenter - snappedCenter) > itemWidth * 0.55 {
+                            if abs(newCenter - snappedCenter) > itemWidth * tuning.snapExitRatio {
                                 snappedIndex = nil
                                 dragCenterX = newCenter
                             } else {
                                 dragCenterX = snappedCenter
                             }
-                        } else if distance < itemWidth * 0.34 {
+                        } else if distance < itemWidth * tuning.snapEnterRatio {
                             snappedIndex = nearest
                             UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                            withAnimation(.spring(response: 0.28, dampingFraction: 0.78)) {
+                            withAnimation(.spring(response: tuning.snapSpringResponse, dampingFraction: tuning.snapSpringDamping)) {
                                 dragCenterX = nearestCenter
                             }
                         } else {
@@ -196,7 +197,7 @@ struct ContentView: View {
                         // 就吸附到移动方向的邻近选项并切换；未达到则回弹原选项。
                         // 拖动中不切换页面，松手才切换。
                         if let snapped = snappedIndex {
-                            withAnimation(.spring(response: 0.42, dampingFraction: 0.72)) {
+                            withAnimation(.spring(response: tuning.tabSpringResponse, dampingFraction: tuning.tabSpringDamping)) {
                                 tab = AppTab.allCases[snapped]
                                 dragCenterX = nil
                                 dragVelocity = 0
@@ -214,7 +215,7 @@ struct ContentView: View {
                             target = min(selectedIndex - 1, Int(raw.rounded()))
                         }
                         target = min(max(target, 0), AppTab.allCases.count - 1)
-                        withAnimation(.spring(response: 0.42, dampingFraction: 0.72)) {
+                        withAnimation(.spring(response: tuning.tabSpringResponse, dampingFraction: tuning.tabSpringDamping)) {
                             tab = AppTab.allCases[target]
                             dragCenterX = nil
                             dragVelocity = 0
@@ -231,7 +232,7 @@ struct ContentView: View {
             // 低版本用更薄的材质 + 低不透明度近似
             if #available(iOS 26.0, *) {
                 // regular 玻璃 + 一层薄底色，保证文字可读又保留通透感
-                Capsule().fill(Color(uiColor: .systemBackground).opacity(0.55))
+                Capsule().fill(Color(uiColor: .systemBackground).opacity(tuning.barBackgroundOpacity))
                     .glassEffect(.regular, in: Capsule())
             } else {
                 Capsule().fill(.regularMaterial.opacity(0.92))

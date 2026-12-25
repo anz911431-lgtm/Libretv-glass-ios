@@ -480,6 +480,15 @@ struct MineView: View {
                         }
                         .buttonStyle(.plain)
                         Divider().padding(.leading, 70)
+                        NavigationLink {
+                            TuningView()
+                        } label: {
+                            menuRow(icon: "slider.horizontal.3",
+                                    title: "调参面板",
+                                    subtitle: "滑块手感与动画参数，实时可调")
+                        }
+                        .buttonStyle(.plain)
+                        Divider().padding(.leading, 70)
                         updateCard
                     }
                     .padding(.vertical, 4)
