@@ -218,15 +218,18 @@ struct HomeView: View {
                         Text(subtype)
                             .font(.system(size: 12.5 * settings.fontScale,
                                           weight: selectedSubtype == subtype ? .bold : .regular))
+                            // 选中：白字在最上层，实色 accent 在下层，
+                            // 不用 tint 玻璃混合文字，避免绿字压绿底看不清
                             .foregroundStyle(selectedSubtype == subtype
-                                             ? settings.accent
+                                             ? Color.white
                                              : Color.primary.opacity(0.75))
+                            .zIndex(1)
                             .padding(.horizontal, 12)
                             .padding(.vertical, 6)
                             .frame(maxWidth: .infinity)
                             .background(
                                 Capsule().fill(selectedSubtype == subtype
-                                               ? AnyShapeStyle(settings.accent.opacity(0.22))
+                                               ? AnyShapeStyle(settings.accent)
                                                : AnyShapeStyle(.ultraThinMaterial))
                             )
                             .overlay(Capsule().stroke(Color.white.opacity(0.35), lineWidth: 0.5))
@@ -246,26 +249,19 @@ struct HomeView: View {
             Text(name)
                 .font(.system(size: 13.5 * settings.fontScale,
                               weight: selected ? .bold : .regular))
-                .foregroundStyle(selected ? settings.accent : Color.primary.opacity(0.8))
+                // 选中：白色粗体在最上层，实色 accent 胶囊在下层；
+                // 不再用 glassEffect tint，避免绿字被绿玻璃混合看不清，
+                // 玻璃感只保留下方描边高光
+                .foregroundStyle(selected ? Color.white : Color.primary.opacity(0.8))
+                .zIndex(1)
                 .padding(.horizontal, 15)
                 .padding(.vertical, 8)
                 .background {
                     if selected {
-                        // 液态高亮在分类间平滑滑动过渡；iOS 26 用原生玻璃
-                        // 并与细分面板同 union id 融合形变
-                        if #available(iOS 26.0, *) {
-                            Capsule().fill(settings.accent.opacity(0.22))
-                                .glassEffect(.regular.tint(settings.accent.opacity(0.35)),
-                                             in: Capsule())
-                                .glassEffectUnion(id: "categoryMorph",
-                                                  namespace: glassNamespace)
-                                .matchedGeometryEffect(id: "categoryHighlight",
-                                                       in: chipNamespace)
-                        } else {
-                            Capsule().fill(settings.accent.opacity(0.22))
-                                .matchedGeometryEffect(id: "categoryHighlight",
-                                                       in: chipNamespace)
-                        }
+                        // 实色高亮在分类间平滑滑动过渡
+                        Capsule().fill(settings.accent)
+                            .matchedGeometryEffect(id: "categoryHighlight",
+                                                   in: chipNamespace)
                     } else {
                         Capsule().fill(.ultraThinMaterial)
                     }
