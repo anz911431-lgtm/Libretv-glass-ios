@@ -233,7 +233,6 @@ struct HomeView: View {
                     }
                     .buttonStyle(.plain)
                 }
-            }
             .padding(.vertical, 2)
             .padding(.horizontal, 2)
             .animation(.spring(response: 0.38, dampingFraction: 0.85),
