@@ -105,11 +105,23 @@ jobs:
           with open("altstore.json", "w") as f:
               json.dump(source, f, ensure_ascii=False, indent=2)
           PYEOF
+          # 发布说明取 CHANGELOG.md 中当前版本小节；提取不到时回退为版本标题+提交信息
+          awk -v ver="## v$VERSION" '$0 == ver {f=1; next} /^## / {f=0} f' CHANGELOG.md > release-notes.md 2>/dev/null || true
+          # 去掉首尾空行后判断是否为空
+          if [ -z "$(tr -d '[:space:]' < release-notes.md)" ]; then
+            {
+              echo "## LibreTV Glass $TAG"
+              echo ""
+              git log -1 --pretty=%B
+            } > release-notes.md
+          fi
+          cat release-notes.md
           if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --notes-file release-notes.md
             gh release upload "$TAG" LibreTVGlass-unsigned.ipa altstore.json --clobber
           else
             gh release create "$TAG" LibreTVGlass-unsigned.ipa altstore.json \
               --title "LibreTV Glass $TAG" \
-              --notes "自动构建的未签名 IPA。用 SideStore/AltStore 添加订阅源即可一键更新：https://github.com/${{ github.repository }}/releases/latest/download/altstore.json"
+              --notes-file release-notes.md
           fi
           echo "Published $TAG"
