@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 // MARK: - 自然气息背景
 
@@ -367,4 +368,24 @@ struct MountainShape: Shape {
         path.closeSubpath()
         return path
     }
+}
+
+
+// MARK: - 键盘收起
+
+extension View {
+    /// 点键盘外区域收起键盘（iOS 原生逻辑）：同时手势，不挡按钮点击
+    func dismissKeyboardOnTap() -> some View {
+        simultaneousGesture(TapGesture().onEnded {
+            UIApplication.shared.sendAction(
+                #selector(UIResponder.resignFirstResponder),
+                to: nil, from: nil, for: nil)
+        })
+    }
+}
+
+func dismissKeyboard() {
+    UIApplication.shared.sendAction(
+        #selector(UIResponder.resignFirstResponder),
+        to: nil, from: nil, for: nil)
 }

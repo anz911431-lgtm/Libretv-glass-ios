@@ -83,9 +83,11 @@ struct DetailView: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
-                Text("来源：\(item.sourceName)")
-                    .font(.system(size: 12 * settings.fontScale))
-                    .foregroundStyle(settings.accent)
+                if settings.showSourceBadge {
+                    Text("来源：\(item.sourceName)")
+                        .font(.system(size: 12 * settings.fontScale))
+                        .foregroundStyle(settings.accent)
+                }
                 HStack(spacing: 10) {
                     Button {
                         if let resume = resumeTarget {

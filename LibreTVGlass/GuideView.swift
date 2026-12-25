@@ -19,7 +19,7 @@ struct GuideView: View {
             ("添加影视源", "到「我的 → 源管理」添加你有权使用的 Apple CMS V10 接口，地址形如 https://example.invalid/api.php/provide/vod/ ，可先点「测试连接」。本 App 不内置任何影视源。"),
             ("首页与搜索", "首页聚合所有启用源的最新更新并增量加载；搜索页跨源并发搜索并合并同名结果。"),
             ("详情与播放", "详情页可选线路、选集；播放页支持倍速、清晰度、画面比例、全屏横屏、自动连播与断点续播。"),
-            ("直达链接", "搜索页底部或「我的」页可粘贴 m3u8/mp4 直达链接直接播放。"),
+            ("直达链接", "搜索页底部可粘贴 m3u8/mp4 直达链接直接播放。"),
         ]),
         Node(title: "播放与观影体验", icon: "play.rectangle.fill", children: [
             ("全屏 / 横屏", "播放页控制栏点全屏按钮进入横屏全屏，点右上角按钮退出回竖屏；全屏里可暂停、快退快进、下一集。"),
@@ -27,11 +27,11 @@ struct GuideView: View {
             ("画面比例", "原画、1:2、4:3、16:9、21:9、9:16、1:1、本机屏幕、当前窗口、任意自定义宽高；填充方式（完整/铺满/拉伸）、缩放、偏移、亮度/对比度/饱和度都能调。"),
             ("倍速与连播", "0.75–3 倍速、长按倍速、自动连播下一集、断点续播都在播放页与设置「播放器行为」里。"),
         ]),
-        Node(title: "网络与 VPN 分流", icon: "shield.lefthalf.filled", children: [
+        Node(title: "网络配置与分流", icon: "shield.lefthalf.filled", children: [
             ("为什么要分流", "原生 App 请求从手机本机直连源站。源接口域名常需走代理才连得上，播放分片/密钥 CDN 则常拒绝代理出口需直连，两类域名分开走才稳。"),
             ("小火箭关键设置", "① 全局路由选「配置」不能选「代理」；② 分流规则放在列表最上面、FINAL 之前；③ 订阅配置改不了时复制本地副本再改；④ 分片 CDN 域名与源站不同，App 诊断面板会给出要补的规则。"),
-            ("接口代理（免开关 VPN）", "「我的 → 网络与 VPN → 接口代理」填你自己的 SOCKS5/HTTP 代理后，搜片/测活/详情走代理、播放直连，不用再开关小火箭；填完点「测试代理连通性」验证。"),
-            ("生成分流规则", "到「我的 → 网络与 VPN」可按当前源自动生成小火箭规则并逐条复制。"),
+            ("接口代理（免开关 VPN）", "「我的 → 网络配置 → 接口代理」填你自己的 SOCKS5/HTTP 代理后，搜片/测活/详情走代理、播放直连，不用再开关小火箭；填完点「测试代理连通性」验证。"),
+            ("生成分流规则", "到「我的 → 网络配置」可按当前源自动生成小火箭规则并逐条复制。"),
         ]),
         Node(title: "播放不了时排查", icon: "wrench.and.screwdriver.fill", children: [
             ("自动诊断", "播放失败先自动诊断：提取全部集数与每条线路首尾集的分片/密钥 CDN 域名、http 自动升级 https、自动切换能播线路并保留进度（设置里可关）、网页播放页线路自动跳过并标注。"),
@@ -126,7 +126,7 @@ struct GuideView: View {
     }
 }
 
-// MARK: - 网络与 VPN（小火箭分流规则生成）
+// MARK: - 网络配置（小火箭分流规则生成）
 
 struct NetworkRulesView: View {
     @EnvironmentObject private var store: AppStore
@@ -162,7 +162,9 @@ struct NetworkRulesView: View {
                 .padding(.bottom, 96)
             }
         }
-        .navigationTitle("网络与 VPN")
+        .scrollDismissesKeyboard(.interactively)
+        .dismissKeyboardOnTap()
+        .navigationTitle("网络配置")
         .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
         .navigationBarTitleDisplayMode(.inline)

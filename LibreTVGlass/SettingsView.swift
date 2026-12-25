@@ -212,7 +212,7 @@ struct SettingsView: View {
                       value: $settings.pagePadding, range: 8...28, step: 1)
             sliderRow(title: "卡片内边距", valueText: "\(Int(settings.cardPadding))",
                       value: $settings.cardPadding, range: 4...18, step: 1)
-            toggleRow(title: "显示来源角标", subtitle: "海报左上角显示源名称",
+            toggleRow(title: "显示资源来源信息", subtitle: "海报角标、收藏与详情页显示源名称",
                       isOn: $settings.showSourceBadge)
             toggleRow(title: "显示更新备注", subtitle: "海报右下角如「更新至第44集」",
                       isOn: $settings.showRemarks)
@@ -440,47 +440,50 @@ struct MineView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     statsCard
-                    NavigationLink {
-                        GuideView()
-                    } label: {
-                        menuRow(icon: "book.fill",
-                                title: "使用说明",
-                                subtitle: "快速上手、VPN 分流、播放排查")
+                    // 整体大框式：全部入口在一个大玻璃卡内，Divider 分隔
+                    VStack(spacing: 0) {
+                        NavigationLink {
+                            GuideView()
+                        } label: {
+                            menuRow(icon: "book.fill",
+                                    title: "使用说明",
+                                    subtitle: "快速上手、网络配置、播放排查")
+                        }
+                        .buttonStyle(.plain)
+                        Divider().padding(.leading, 70)
+                        NavigationLink {
+                            SourcesView()
+                        } label: {
+                            menuRow(icon: "antenna.radiowaves.left.and.right",
+                                    title: "源管理",
+                                    subtitle: store.sources.isEmpty
+                                        ? "还没有添加影视源"
+                                        : "\(store.enabledSources.count)/\(store.sources.count) 个源启用中")
+                        }
+                        .buttonStyle(.plain)
+                        Divider().padding(.leading, 70)
+                        NavigationLink {
+                            NetworkRulesView()
+                        } label: {
+                            menuRow(icon: "shield.lefthalf.filled",
+                                    title: "网络配置",
+                                    subtitle: "小火箭分流规则生成与指引")
+                        }
+                        .buttonStyle(.plain)
+                        Divider().padding(.leading, 70)
+                        NavigationLink {
+                            SettingsView()
+                        } label: {
+                            menuRow(icon: "paintpalette.fill",
+                                    title: "个性化设置",
+                                    subtitle: "预设、外观、清晰度、比例，全部可调")
+                        }
+                        .buttonStyle(.plain)
+                        Divider().padding(.leading, 70)
+                        updateCard
                     }
-                    .buttonStyle(.plain)
-
-                    NavigationLink {
-                        SourcesView()
-                    } label: {
-                        menuRow(icon: "antenna.radiowaves.left.and.right",
-                                title: "源管理",
-                                subtitle: store.sources.isEmpty
-                                    ? "还没有添加影视源"
-                                    : "\(store.enabledSources.count)/\(store.sources.count) 个源启用中")
-                    }
-                    .buttonStyle(.plain)
-
-                    NavigationLink {
-                        NetworkRulesView()
-                    } label: {
-                        menuRow(icon: "shield.lefthalf.filled",
-                                title: "网络与 VPN",
-                                subtitle: "小火箭分流规则生成与指引")
-                    }
-                    .buttonStyle(.plain)
-
-                    NavigationLink {
-                        SettingsView()
-                    } label: {
-                        menuRow(icon: "paintpalette.fill",
-                                title: "个性化设置",
-                                subtitle: "预设、外观、清晰度、比例，全部可调")
-                    }
-                    .buttonStyle(.plain)
-
-                    updateCard
-
-                    DirectPlayView()
+                    .padding(.vertical, 4)
+                    .glassCard()
 
                     Text("LibreTV Glass · 本地收藏与历史只保存在你的手机上。本 App 不内置任何影视源，请只添加你有权使用的接口。")
                         .font(.system(size: 12 * settings.fontScale))
@@ -543,8 +546,8 @@ struct MineView: View {
                 }
             }
         }
-        .padding(15)
-        .glassCard()
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
     }
 
     private func checkForUpdate() async {
@@ -629,7 +632,8 @@ struct MineView: View {
             Image(systemName: "chevron.right")
                 .foregroundStyle(.secondary)
         }
-        .padding(15)
-        .glassCard(interactive: true)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .contentShape(Rectangle())
     }
 }

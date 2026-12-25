@@ -30,7 +30,7 @@ struct CMSClient {
     var maxAttempts: Int = 4
 
     /// 独立会话：不复用共享连接池里已被源站断开的坏连接。
-    /// 若用户在「网络与 VPN」里配了接口代理，搜片/测活/详情请求走该
+    /// 若用户在「网络配置」里配了接口代理，搜片/测活/详情请求走该
     /// HTTP/SOCKS5 代理，播放分片仍由 AVPlayer 直连，两条路互不干扰，
     /// 这样就不用为了加载源站而开着系统代理、播放时又关掉。
     private static func makeSession() -> URLSession {
@@ -187,7 +187,7 @@ struct CMSClient {
 }
 
 /// 接口代理设置（仅 CMS 接口请求走代理，播放直连）。
-/// 存 UserDefaults，键名与「网络与 VPN」页的 @AppStorage 一致。
+/// 存 UserDefaults，键名与「网络配置」页的 @AppStorage 一致。
 struct APIProxySettings {
     var type: String   // "socks5" 或 "http"
     var host: String

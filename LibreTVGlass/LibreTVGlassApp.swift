@@ -112,10 +112,12 @@ struct ContentView: View {
                 }
                 HStack(spacing: 2) {
                     ForEach(Array(AppTab.allCases.enumerated()), id: \.element.id) { index, item in
-                        // 透镜邻近度：滑块中心越靠近该项，图标放大越多、主题色越浓，
-                        // 复刻系统液态玻璃透镜扫过时图标被放大上色的效果
-                        let itemCenter = 6 + itemWidth / 2 + CGFloat(index) * (itemWidth + 2)
-                        let proximity = max(0, 1 - abs(center - itemCenter) / (itemWidth * 1.15))
+                        // 只有滑块悬停覆盖的那一个选项受液态影响（高亮/放大/加粗），
+                        // 邻近选项颜色与大小完全不变，不做邻近渐变渲染
+                        let rawIndex = (center - 6 - itemWidth / 2) / (itemWidth + 2)
+                        let coveredIndex = min(max(Int(rawIndex.rounded()), 0),
+                                               AppTab.allCases.count - 1)
+                        let covered = index == coveredIndex
                         Button {
                             withAnimation(.spring(response: 0.42, dampingFraction: 0.72)) {
                                 tab = item
@@ -123,18 +125,18 @@ struct ContentView: View {
                         } label: {
                             VStack(spacing: 3) {
                                 Image(systemName: item.icon)
-                                    .font(.system(size: 19, weight: proximity > 0.5 ? .bold : .regular))
+                                    .font(.system(size: 19, weight: covered ? .bold : .regular))
                                 if settings.tabBarLabels {
                                     Text(item.title)
-                                        .font(.system(size: 10.5, weight: proximity > 0.5 ? .bold : .regular))
+                                        .font(.system(size: 10.5, weight: covered ? .bold : .regular))
                                 }
                             }
-                            .foregroundStyle(settings.tabSliderStyle == .soft && tab == item
+                            .foregroundStyle(settings.tabSliderStyle == .soft && covered
                                              ? Color.white
-                                             : (proximity > 0.08
-                                                ? settings.accent.opacity(0.35 + 0.65 * proximity)
+                                             : (covered
+                                                ? settings.accent
                                                 : Color.primary.opacity(0.62)))
-                            .scaleEffect(1 + (dragging ? 0.18 : 0.08) * proximity)
+                            .scaleEffect(covered ? (dragging ? 1.18 : 1.08) : 1.0)
                             .frame(width: itemWidth, height: 52)
                             .contentShape(Rectangle())
                         }
@@ -165,10 +167,20 @@ struct ContentView: View {
                     .onEnded { _ in
                         guard settings.tabSliderStyle == .liquid,
                               let x = dragCenterX else { dragCenterX = nil; return }
+                        // 松手判定：滑块中心越过与邻近目标距离的约 1/3，
+                        // 就吸附到移动方向的邻近选项并切换；未达到则回弹原选项。
+                        // 拖动中不切换页面，松手才切换。
                         let raw = (x - 6 - itemWidth / 2) / (itemWidth + 2)
-                        let nearest = min(max(Int(raw.rounded()), 0), AppTab.allCases.count - 1)
+                        let current = CGFloat(selectedIndex)
+                        var target = selectedIndex
+                        if raw - current >= 1.0 / 3.0 {
+                            target = max(selectedIndex + 1, Int(raw.rounded()))
+                        } else if current - raw >= 1.0 / 3.0 {
+                            target = min(selectedIndex - 1, Int(raw.rounded()))
+                        }
+                        target = min(max(target, 0), AppTab.allCases.count - 1)
                         withAnimation(.spring(response: 0.42, dampingFraction: 0.72)) {
-                            tab = AppTab.allCases[nearest]
+                            tab = AppTab.allCases[target]
                             dragCenterX = nil
                             dragVelocity = 0
                             lastDragSample = nil

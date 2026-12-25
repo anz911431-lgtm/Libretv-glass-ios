@@ -47,9 +47,10 @@ struct VideoCard: View {
     var item: VideoItem
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
+        // 海报左右/顶部贴边不留余白，文字区单独留内边距
+        VStack(alignment: .leading, spacing: 0) {
             ZStack(alignment: .topLeading) {
-                PosterImage(urlString: item.posterURL, cornerRadius: settings.radius * 0.65)
+                PosterImage(urlString: item.posterURL, cornerRadius: 0)
                 if settings.showSourceBadge {
                     Text(item.sourceName)
                         .font(.system(size: 10, weight: .semibold))
@@ -78,25 +79,34 @@ struct VideoCard: View {
                     }
                 }
             }
-            // 标题固定两行高、副标题固定一行高，所有卡片等高对齐
-            Text(item.name)
-                .font(.system(size: 14 * settings.fontScale, weight: .semibold))
-                .lineLimit(2)
-                .truncationMode(.tail)
-                .foregroundStyle(.primary)
-                .frame(maxWidth: .infinity, minHeight: 36 * settings.fontScale,
-                       alignment: .topLeading)
-            if settings.showSubtitle {
-                Text(item.subtitle.isEmpty ? " " : item.subtitle)
-                    .font(.system(size: 11.5 * settings.fontScale))
-                    .foregroundStyle(Color.primary.opacity(0.72))
-                    .lineLimit(1)
+            // 标题固定两行高、副标题固定一行高，所有卡片等高对齐；
+            // 短名居中，长名左对齐默认排版
+            VStack(alignment: .leading, spacing: 4) {
+                Text(item.name)
+                    .font(.system(size: 14 * settings.fontScale, weight: .semibold))
+                    .lineLimit(2)
                     .truncationMode(.tail)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .multilineTextAlignment(item.name.count <= 8 ? .center : .leading)
+                    .foregroundStyle(.primary)
+                    .frame(maxWidth: .infinity, minHeight: 36 * settings.fontScale,
+                           alignment: item.name.count <= 8 ? .top : .topLeading)
+                if settings.showSubtitle {
+                    Text(item.subtitle.isEmpty ? " " : item.subtitle)
+                        .font(.system(size: 11.5 * settings.fontScale))
+                        .foregroundStyle(Color.primary.opacity(0.72))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .multilineTextAlignment(item.name.count <= 8 ? .center : .leading)
+                        .frame(maxWidth: .infinity,
+                               alignment: item.name.count <= 8 ? .center : .leading)
+                }
             }
+            .padding(.horizontal, 10)
+            .padding(.top, 8)
+            .padding(.bottom, 10)
         }
-        .padding(CGFloat(settings.cardPadding))
         .glassCard(interactive: true)
+        .clipShape(RoundedRectangle(cornerRadius: settings.radius, style: .continuous))
     }
 }
 
@@ -106,10 +116,8 @@ struct VideoGrid: View {
 
     var body: some View {
         LazyVGrid(
-            columns: Array(repeating: GridItem(.flexible(),
-                                               spacing: CGFloat(settings.gridSpacing),
-                                               alignment: .top),
-                           count: max(2, min(settings.posterColumns, 5))),
+            columns: Array(repeating: GridItem(.flexible(), spacing: CGFloat(settings.gridSpacing)),
+                           count: max(2, min(settings.posterColumns, 5)), alignment: .top),
             spacing: CGFloat(settings.gridSpacing) + 2
         ) {
             ForEach(items) { item in

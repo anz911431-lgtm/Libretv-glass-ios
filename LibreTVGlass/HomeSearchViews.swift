@@ -1,5 +1,39 @@
 import SwiftUI
 
+// MARK: - 首页固定分类
+
+/// 首页固定九分类：与源站分类按名称关键词匹配；
+/// 匹配不到时用分类名跨源关键词搜索兜底。
+/// 点细分类型后以细分词跨源关键词搜索（CMS 接口无题材参数，
+/// 关键词搜索是唯一可靠的跨源实现，部分源站会匹配类型/演员字段）。
+struct FixedCategory: Identifiable {
+    var name: String
+    var keywords: [String]
+    var subtypes: [String]
+    var id: String { name }
+}
+
+let fixedCategories: [FixedCategory] = [
+    FixedCategory(name: "电影", keywords: ["电影", "影片"],
+                  subtypes: ["动作", "科幻", "喜剧", "剧情", "爱情", "悬疑", "恐怖", "战争", "历史", "武侠", "冒险", "纪录"]),
+    FixedCategory(name: "电视剧", keywords: ["电视剧", "连续剧", "剧集"],
+                  subtypes: ["剧情", "爱情", "悬疑", "古装", "都市", "战争", "武侠", "家庭", "犯罪", "历史"]),
+    FixedCategory(name: "综艺", keywords: ["综艺"],
+                  subtypes: ["真人秀", "脱口秀", "音乐", "搞笑", "访谈", "选秀", "美食", "旅行"]),
+    FixedCategory(name: "国产动漫", keywords: ["国产动漫", "国漫", "国产动画"],
+                  subtypes: ["玄幻", "武侠", "搞笑", "热血", "恋爱", "冒险", "科幻"]),
+    FixedCategory(name: "日本动漫", keywords: ["日本动漫", "日漫", "日本动画"],
+                  subtypes: ["热血", "恋爱", "搞笑", "冒险", "科幻", "悬疑", "治愈", "校园"]),
+    FixedCategory(name: "美剧", keywords: ["美剧", "欧美剧"],
+                  subtypes: ["剧情", "犯罪", "科幻", "悬疑", "喜剧", "动作", "恐怖"]),
+    FixedCategory(name: "韩剧", keywords: ["韩剧", "韩国剧"],
+                  subtypes: ["爱情", "剧情", "喜剧", "悬疑", "古装", "家庭"]),
+    FixedCategory(name: "动画片", keywords: ["动画片", "动画电影", "动漫电影"],
+                  subtypes: ["冒险", "喜剧", "家庭", "奇幻", "动作", "治愈"]),
+    FixedCategory(name: "赛事", keywords: ["赛事", "体育", "比赛"],
+                  subtypes: ["足球", "篮球", "电竞", "格斗", "赛车", "网球"]),
+]
+
 // MARK: - 首页：最新更新 + 分类浏览
 
 struct HomeView: View {
@@ -7,8 +41,10 @@ struct HomeView: View {
     @EnvironmentObject private var settings: SettingsStore
 
     @State private var items: [VideoItem] = []
-    @State private var categories: [CategoryItem] = []
-    @State private var selectedCategory: String? = nil
+    @State private var categoriesBySource: [UUID: [CategoryItem]] = [:]
+    @State private var selectedFixed: String? = nil
+    @State private var selectedSubtype: String? = nil
+    @Namespace private var chipNamespace
     @State private var loading = false
     @State private var errorText: String? = nil
     @State private var page = 1
@@ -29,8 +65,13 @@ struct HomeView: View {
                             message: "到「我的 → 源管理」添加你有权使用的 Apple CMS 接口，添加后这里会显示最新更新。"
                         )
                     } else {
-                        if settings.showCategories, !categories.isEmpty {
+                        if settings.showCategories {
                             categoryBar
+                            if let selectedFixed,
+                               let fixed = fixedCategories.first(where: { $0.name == selectedFixed }) {
+                                subtypeBar(fixed)
+                                    .transition(.opacity.combined(with: .move(edge: .top)))
+                            }
                         }
                         if let errorText, items.isEmpty {
                             EmptyStateView(icon: "wifi.exclamationmark",
@@ -53,6 +94,7 @@ struct HomeView: View {
                 .padding(CGFloat(settings.pagePadding))
                 .padding(.bottom, 96)
             }
+            .scrollDismissesKeyboard(.interactively)
             .refreshable { await reload() }
         }
         .navigationTitle("LibreTV Glass")
@@ -103,44 +145,109 @@ struct HomeView: View {
     private var categoryBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                categoryChip(id: nil, name: "最新")
-                ForEach(categories) { category in
-                    categoryChip(id: category.id, name: category.name)
+                categoryChip(name: "最新", selected: selectedFixed == nil) {
+                    withAnimation(.spring(response: 0.42, dampingFraction: 0.78)) {
+                        selectedFixed = nil
+                        selectedSubtype = nil
+                    }
+                    items = []
+                    Task { await reload() }
+                }
+                ForEach(fixedCategories) { fixed in
+                    categoryChip(name: fixed.name, selected: selectedFixed == fixed.name) {
+                        withAnimation(.spring(response: 0.42, dampingFraction: 0.78)) {
+                            selectedFixed = fixed.name
+                            selectedSubtype = nil
+                        }
+                        items = []
+                        Task { await reload() }
+                    }
                 }
             }
             .padding(.vertical, 2)
+            .padding(.horizontal, 2)
         }
     }
 
-    private func categoryChip(id: String?, name: String) -> some View {
-        Button {
-            selectedCategory = id
-            items = []
-            Task { await reload() }
-        } label: {
+    /// 细分类型行：点分类后液态展开，大小适中
+    private func subtypeBar(_ fixed: FixedCategory) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 7) {
+                ForEach(fixed.subtypes, id: \.self) { subtype in
+                    Button {
+                        withAnimation(.spring(response: 0.38, dampingFraction: 0.8)) {
+                            selectedSubtype = selectedSubtype == subtype ? nil : subtype
+                        }
+                        items = []
+                        Task { await reload() }
+                    } label: {
+                        Text(subtype)
+                            .font(.system(size: 12.5 * settings.fontScale,
+                                          weight: selectedSubtype == subtype ? .bold : .regular))
+                            .foregroundStyle(selectedSubtype == subtype
+                                             ? Color.white
+                                             : Color.primary.opacity(0.75))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(
+                                Capsule().fill(selectedSubtype == subtype
+                                               ? AnyShapeStyle(settings.accent.opacity(0.85))
+                                               : AnyShapeStyle(.ultraThinMaterial))
+                            )
+                            .overlay(Capsule().stroke(Color.white.opacity(0.35), lineWidth: 0.5))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.vertical, 2)
+            .padding(.horizontal, 2)
+        }
+    }
+
+    private func categoryChip(name: String, selected: Bool,
+                              action: @escaping () -> Void) -> some View {
+        Button(action: action) {
             Text(name)
                 .font(.system(size: 13.5 * settings.fontScale,
-                              weight: selectedCategory == id ? .bold : .regular))
-                .foregroundStyle(selectedCategory == id ? Color.white : Color.primary.opacity(0.8))
-                .padding(.horizontal, 14)
+                              weight: selected ? .bold : .regular))
+                .foregroundStyle(selected ? Color.white : Color.primary.opacity(0.8))
+                .padding(.horizontal, 15)
                 .padding(.vertical, 8)
-                .background(
-                    Capsule().fill(selectedCategory == id
-                                   ? AnyShapeStyle(settings.accent)
-                                   : AnyShapeStyle(.ultraThinMaterial))
-                )
+                .background {
+                    if selected {
+                        // 液态高亮在分类间平滑滑动过渡
+                        Capsule().fill(settings.accent)
+                            .matchedGeometryEffect(id: "categoryHighlight",
+                                                   in: chipNamespace)
+                    } else {
+                        Capsule().fill(.ultraThinMaterial)
+                    }
+                }
                 .overlay(Capsule().stroke(Color.white.opacity(0.4), lineWidth: 0.5))
+                .scaleEffect(selected ? 1.04 : 1.0)
         }
         .buttonStyle(.plain)
+    }
+
+    /// 按固定分类在某源的分类表里找匹配的源分类 id
+    private func matchedCategoryID(for source: MediaSource,
+                                   fixed: FixedCategory) -> String? {
+        let cats = categoriesBySource[source.id] ?? []
+        // 先精确/包含关键词匹配，避开「国产动漫」误配「动漫」大类等情况：
+        // 优先名称最短的命中（更接近大类本身）
+        let hits = cats.filter { cat in
+            fixed.keywords.contains { cat.name.contains($0) }
+        }
+        return hits.sorted { $0.name.count < $1.name.count }.first?.id
     }
 
     private func reload() async {
         generation += 1
         let current = generation
         let key = reloadKey
-        guard let source = store.enabledSources.first else {
+        guard store.enabledSources.first != nil else {
             items = []
-            categories = []
+            categoriesBySource = [:]
             return
         }
         loading = true
@@ -152,22 +259,38 @@ struct HomeView: View {
         // 单源超时压到 10 秒、只试 2 轮，坏源不再拖住整页（16 个源串行曾要等几分钟）
         let client = CMSClient(timeout: min(settings.requestTimeout, 10), maxAttempts: 2)
         let sourcesToLoad = self.sourcesToLoad
-        let categoryID = selectedCategory
-        if categories.isEmpty {
-            Task {
-                let fetched = (try? await client.categories(source: source)) ?? []
-                await MainActor.run { if categories.isEmpty { categories = fetched } }
+        // 选了固定分类时，先并发拉各源分类表做名称匹配（只拉一次并缓存）
+        if selectedFixed != nil {
+            let missing = sourcesToLoad.filter { categoriesBySource[$0.id] == nil }
+            if !missing.isEmpty {
+                await withTaskGroup(of: (UUID, [CategoryItem]).self) { group in
+                    for src in missing {
+                        group.addTask {
+                            (src.id, (try? await client.categories(source: src)) ?? [])
+                        }
+                    }
+                    for await (id, cats) in group {
+                        categoriesBySource[id] = cats
+                    }
+                }
             }
         }
+        let fixed = fixedCategories.first { $0.name == selectedFixed }
+        let subtype = selectedSubtype
+        let matchedIDs: [UUID: String?] = Dictionary(
+            uniqueKeysWithValues: sourcesToLoad.map { src in
+                (src.id, fixed.flatMap { matchedCategoryID(for: src, fixed: $0) })
+            })
         var perSource: [[VideoItem]] = Array(repeating: [], count: sourcesToLoad.count)
         var firstError: String? = nil
         await withTaskGroup(of: (Int, [VideoItem], String?).self) { group in
             for (index, src) in sourcesToLoad.enumerated() {
                 group.addTask {
                     do {
-                        let list = try await client.latest(source: src,
-                                                           categoryID: categoryID,
-                                                           page: 1)
+                        let list = try await Self.fetchPage(
+                            client: client, source: src, page: 1,
+                            fixed: fixed, subtype: subtype,
+                            matchedID: matchedIDs[src.id] ?? nil)
                         return (index, list, nil)
                     } catch {
                         return (index, [], "\(src.name)：\(error.localizedDescription)")
@@ -202,17 +325,23 @@ struct HomeView: View {
         defer { if current == generation { loading = false } }
         page += 1
         let currentPage = page
-        let categoryID = selectedCategory
         let client = CMSClient(timeout: min(settings.requestTimeout, 10), maxAttempts: 2)
         let sources = sourcesToLoad
+        let fixed = fixedCategories.first { $0.name == selectedFixed }
+        let subtype = selectedSubtype
+        let matchedIDs: [UUID: String?] = Dictionary(
+            uniqueKeysWithValues: sources.map { src in
+                (src.id, fixed.flatMap { matchedCategoryID(for: src, fixed: $0) })
+            })
         var added = 0
         var seen = Set(items.map { $0.name })
         await withTaskGroup(of: [VideoItem].self) { group in
             for src in sources {
                 group.addTask {
-                    (try? await client.latest(source: src,
-                                              categoryID: categoryID,
-                                              page: currentPage)) ?? []
+                    (try? await Self.fetchPage(
+                        client: client, source: src, page: currentPage,
+                        fixed: fixed, subtype: subtype,
+                        matchedID: matchedIDs[src.id] ?? nil)) ?? []
                 }
             }
             for await list in group {
@@ -225,6 +354,25 @@ struct HomeView: View {
             }
         }
         if added == 0, current == generation { canLoadMore = false }
+    }
+
+    /// 单源一页数据：细分类型走关键词搜索；固定分类优先用匹配到的源分类，
+    /// 匹配不到用分类名关键词搜索兜底；未选分类走最新更新。
+    private static func fetchPage(client: CMSClient, source: MediaSource,
+                                  page: Int, fixed: FixedCategory?,
+                                  subtype: String?,
+                                  matchedID: String?) async throws -> [VideoItem] {
+        if let subtype {
+            return try await client.search(source: source, keyword: subtype, page: page)
+        }
+        if let fixed {
+            if let matchedID {
+                return try await client.latest(source: source,
+                                               categoryID: matchedID, page: page)
+            }
+            return try await client.search(source: source, keyword: fixed.name, page: page)
+        }
+        return try await client.latest(source: source, page: page)
     }
 
     private func sortedItems(_ list: [VideoItem]) -> [VideoItem] {
@@ -287,6 +435,8 @@ struct SearchView: View {
                 .padding(CGFloat(settings.pagePadding))
                 .padding(.bottom, 96)
             }
+            .scrollDismissesKeyboard(.interactively)
+            .dismissKeyboardOnTap()
         }
         .navigationTitle("搜索")
         .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
@@ -301,7 +451,7 @@ struct SearchView: View {
                     .foregroundStyle(.secondary)
                 TextField("搜片名、演员…", text: $keyword)
                     .submitLabel(.search)
-                    .onSubmit { Task { await search() } }
+                    .onSubmit { dismissKeyboard(); Task { await search() } }
                 if !keyword.isEmpty {
                     Button {
                         keyword = ""
@@ -317,6 +467,7 @@ struct SearchView: View {
             .glassCard(interactive: true)
 
             Button("搜索") {
+                dismissKeyboard()
                 Task { await search() }
             }
             .buttonStyle(GlassButtonStyle(prominent: true))

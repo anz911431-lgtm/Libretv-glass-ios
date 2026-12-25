@@ -115,6 +115,20 @@ enum PosterRatioOption: String, CaseIterable, Identifiable {
     }
 }
 
+/// 收藏/历史排列方式
+enum LibraryLayoutOption: String, CaseIterable, Identifiable {
+    case list, grid
+    var id: String { rawValue }
+    var label: String { self == .list ? "列表" : "网格" }
+    var icon: String { self == .list ? "list.bullet" : "square.grid.2x2" }
+}
+
+enum LibrarySortOption: String, CaseIterable, Identifiable {
+    case recent, nameAZ
+    var id: String { rawValue }
+    var label: String { self == .recent ? "最近" : "名称" }
+}
+
 enum HomeSortOption: String, CaseIterable, Identifiable {
     case sourceOrder, nameAZ, yearDesc
     var id: String { rawValue }
@@ -221,6 +235,11 @@ final class SettingsStore: ObservableObject {
     @Published var probePlaylist: Bool { didSet { defaults.set(probePlaylist, forKey: "probePlaylist") } }
     /// 播放失败自动探测并切换到能播的其他线路（保留进度），默认开
     @Published var autoSwitchLineOnFailure: Bool { didSet { defaults.set(autoSwitchLineOnFailure, forKey: "autoSwitchLineOnFailure") } }
+    // 收藏/历史排列
+    @Published var favoritesLayout: LibraryLayoutOption { didSet { defaults.set(favoritesLayout.rawValue, forKey: "favoritesLayout") } }
+    @Published var favoritesSort: LibrarySortOption { didSet { defaults.set(favoritesSort.rawValue, forKey: "favoritesSort") } }
+    @Published var historyLayout: LibraryLayoutOption { didSet { defaults.set(historyLayout.rawValue, forKey: "historyLayout") } }
+    @Published var historySort: LibrarySortOption { didSet { defaults.set(historySort.rawValue, forKey: "historySort") } }
 
     init() {
         let d = UserDefaults.standard
@@ -272,6 +291,10 @@ final class SettingsStore: ObservableObject {
         showQualityBadge = d.object(forKey: "showQualityBadge") as? Bool ?? true
         probePlaylist = d.object(forKey: "probePlaylist") as? Bool ?? true
         autoSwitchLineOnFailure = d.object(forKey: "autoSwitchLineOnFailure") as? Bool ?? true
+        favoritesLayout = LibraryLayoutOption(rawValue: d.string(forKey: "favoritesLayout") ?? "") ?? .list
+        favoritesSort = LibrarySortOption(rawValue: d.string(forKey: "favoritesSort") ?? "") ?? .recent
+        historyLayout = LibraryLayoutOption(rawValue: d.string(forKey: "historyLayout") ?? "") ?? .list
+        historySort = LibrarySortOption(rawValue: d.string(forKey: "historySort") ?? "") ?? .recent
     }
 
     func resetAll() {
@@ -300,6 +323,7 @@ final class SettingsStore: ObservableObject {
         videoBrightness = 0; videoContrast = 1.0; videoSaturation = 1.0
         episodeColumns = 4; longPressRate = 2.0; skipSeconds = 10
         showQualityBadge = true; probePlaylist = true; autoSwitchLineOnFailure = true
+        favoritesLayout = .list; favoritesSort = .recent; historyLayout = .list; historySort = .recent
     }
 
 
@@ -343,7 +367,8 @@ final class SettingsStore: ObservableObject {
                     "requestTimeout","quality","aspectMode","customAspectWidth",
                     "customAspectHeight","fillMode","videoScale","videoOffsetX","videoOffsetY",
                     "videoBrightness","videoContrast","videoSaturation","episodeColumns",
-                    "longPressRate","skipSeconds","showQualityBadge","probePlaylist","autoSwitchLineOnFailure"]
+                    "longPressRate","skipSeconds","showQualityBadge","probePlaylist","autoSwitchLineOnFailure",
+                    "favoritesLayout","favoritesSort","historyLayout","historySort"]
         var dict: [String: Any] = [:]
         for key in keys {
             if let value = defaults.object(forKey: key) { dict[key] = value }

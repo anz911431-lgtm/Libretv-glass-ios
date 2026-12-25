@@ -212,7 +212,7 @@ struct PlayerView: View {
                         .foregroundStyle(.white)
                         .multilineTextAlignment(.center)
                         .padding(.horizontal)
-                    Text("若开着 VPN 播不了，到「我的 → 网络与 VPN」给播放域名设小火箭 DIRECT 直连。")
+                    Text("若开着 VPN 播不了，到「我的 → 网络配置」给播放域名设小火箭 DIRECT 直连。")
                         .font(.system(size: 12.5))
                         .foregroundStyle(Color.white.opacity(0.7))
                         .multilineTextAlignment(.center)
@@ -1214,6 +1214,8 @@ struct DirectPlayView: View {
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .keyboardType(.URL)
+                .submitLabel(.go)
+                .onSubmit { dismissKeyboard() }
                 .padding(12)
                 .background(.ultraThinMaterial,
                             in: RoundedRectangle(cornerRadius: 14, style: .continuous))
