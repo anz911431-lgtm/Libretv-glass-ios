@@ -496,6 +496,202 @@ struct PlayerView: View {
 
     private var controls: some View {
         VStack(spacing: 12) {
+            // 清晰度 / 画面比例 / 全屏 / 下一集：等宽等高横排，文字不竖排
+            HStack(spacing: 10) {
+                qualityMenu
+                aspectMenu
+                Button {
+                    toggleFullscreen()
+                } label: {
+                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity, minHeight: 36)
+                        .background(Capsule().fill(Color.white.opacity(0.16)))
+                }
+                .buttonStyle(.plain)
+                if context.hasNext {
+                    Button {
+                        playNext()
+                    } label: {
+                        Label("下一集", systemImage: "forward.end.fill")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .frame(maxWidth: .infinity, minHeight: 36)
+                            .background(Capsule().fill(settings.accent))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            if let switchNote {
+                    Text(switchNote)
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(Color.orange.opacity(0.9))
+                }
+                if diagnosing {
+                    HStack(spacing: 10) {
+                        ProgressView().tint(.white)
+                        Text("正在提取这部片全部集数与每条线路首尾集的分片/密钥域名…")
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(Color.white.opacity(0.75))
+                    }
+                } else if let diagnosis {
+                    diagnosisContent(diagnosis)
+                }
+                HStack(spacing: 10) {
+                    Button("已加好规则，重试播放") {
+                        startPlayback(resumePosition: preservedPosition)
+                    }
+                    .buttonStyle(GlassButtonStyle(prominent: true))
+                    Button(crossSourceSearching ? "正在换源搜索…" : "换源搜同名片同集续播") {
+                        searchCrossSource()
+                    }
+                    .buttonStyle(GlassButtonStyle())
+                    .disabled(crossSourceSearching)
+                }
+                if let crossSourceMessage {
+                    Text(crossSourceMessage)
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(Color.white.opacity(0.75))
+                }
+                ForEach(crossSourceCandidates) { candidate in
+                    Button {
+                        switchToCrossSource(candidate)
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: "arrow.triangle.2.circlepath")
+                                .foregroundStyle(settings.accent)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(candidate.name)
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(.white)
+                                    .lineLimit(1)
+                                Text("来源：\(candidate.sourceName)\(candidate.lines.isEmpty ? "" : " · \(candidate.lines.count) 条线路")")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(Color.white.opacity(0.65))
+                                    .lineLimit(1)
+                            }
+                            Spacer()
+                            Text("同集续播")
+                                .font(.system(size: 12.5, weight: .semibold))
+                                .foregroundStyle(settings.accent)
+                        }
+                        .padding(12)
+                        .background(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .fill(Color.white.opacity(0.10)))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(16)
+        }
+        .frame(maxHeight: 460)
+        .background(Color.white.opacity(0.06))
+    }
+
+    @ViewBuilder
+    private func diagnosisContent(_ diagnosis: PlaybackDiagnosis) -> some View {
+        Text("这部片共涉及 \(diagnosis.hosts.count) 个域名（深探了 \(diagnosis.probedPlaylists) 条播放列表：每条线路首集+尾集）。")
+            .font(.system(size: 12.5))
+            .foregroundStyle(Color.white.opacity(0.75))
+        if diagnosis.unreachablePlaylists > 0 {
+            Text("其中 \(diagnosis.unreachablePlaylists) 条播放列表连不上，多为小火箭分流没覆盖下面的域名，或源站拒绝代理出口。")
+                .font(.system(size: 12.5))
+                .foregroundStyle(Color.orange.opacity(0.9))
+        }
+        if !diagnosis.webPageLines.isEmpty {
+            Text("网页播放页线路（已跳过）：\(diagnosis.webPageLines.joined(separator: "、"))")
+                .font(.system(size: 12.5))
+                .foregroundStyle(Color.white.opacity(0.75))
+        }
+        if diagnosis.missingRules.isEmpty {
+            Text("这部片的域名已在 App 的直连清单里。若小火箭里还没加，按下面全部规则逐条核对补加（放规则列表最上面、FINAL 之前，全局路由选「配置」）：")
+                .font(.system(size: 12.5))
+                .foregroundStyle(Color.white.opacity(0.75))
+            ruleRows(diagnosis.allRules)
+        } else {
+            Text("下面 \(diagnosis.missingRules.count) 条还没进直连清单，逐条复制加进小火箭（放规则列表最上面、FINAL 之前，全局路由选「配置」），加好后点「已加好规则，重试播放」：")
+                .font(.system(size: 12.5))
+                .foregroundStyle(Color.white.opacity(0.85))
+            ruleRows(diagnosis.missingRules)
+            Button(copiedRule == "__missing__" ? "已复制全部缺失规则" : "复制全部缺失规则") {
+                SecureClipboard.copy(diagnosis.missingRules.joined(separator: "\n"))
+                copiedRule = "__missing__"
+            }
+            .font(.system(size: 12.5, weight: .semibold))
+            .foregroundStyle(settings.accent)
+            .buttonStyle(.plain)
+        }
+    }
+
+    private func ruleRows(_ rules: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(rules, id: \.self) { rule in
+                HStack(spacing: 10) {
+                    Text(rule)
+                        .font(.system(size: 12, design: .monospaced))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.65)
+                    Spacer()
+                    Button(copiedRule == rule ? "已复制" : "复制") {
+                        SecureClipboard.copy(rule)
+                        copiedRule = rule
+                    }
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(settings.accent)
+                    .buttonStyle(.plain)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 9)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Color.white.opacity(0.10)))
+            }
+        }
+    }
+
+    // MARK: 头部与控制
+
+    private var header: some View {
+        HStack(spacing: 12) {
+            Button {
+                dismiss()
+            } label: {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 36, height: 36)
+                    .background(Circle().fill(Color.white.opacity(0.16)))
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(context.item.name)
+                    .font(.system(size: 16 * settings.fontScale, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                Text("\(context.line.name) · \(context.episode?.name ?? "")")
+                    .font(.system(size: 12 * settings.fontScale))
+                    .foregroundStyle(Color.white.opacity(0.65))
+                    .lineLimit(1)
+            }
+            Spacer()
+            Button {
+                store.toggleFavorite(context.item)
+            } label: {
+                Image(systemName: store.isFavorite(context.item) ? "heart.fill" : "heart")
+                    .font(.system(size: 17))
+                    .foregroundStyle(store.isFavorite(context.item) ? .pink : .white)
+                    .frame(width: 36, height: 36)
+                    .background(Circle().fill(Color.white.opacity(0.16)))
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+    }
+
+    private var controls: some View {
+        VStack(spacing: 12) {
             // 播放/快退快进/下一集
             HStack(spacing: 14) {
                 Button { seek(by: -settings.skipSeconds) } label: {
@@ -612,8 +808,9 @@ struct PlayerView: View {
             Label(settings.quality.label, systemImage: "slider.horizontal.3")
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(.white)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 7)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .frame(maxWidth: .infinity, minHeight: 36)
                 .background(Capsule().fill(Color.white.opacity(0.16)))
         }
     }
@@ -641,8 +838,9 @@ struct PlayerView: View {
             Label(settings.aspectMode.label, systemImage: "aspectratio")
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(.white)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 7)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .frame(maxWidth: .infinity, minHeight: 36)
                 .background(Capsule().fill(Color.white.opacity(0.16)))
         }
     }

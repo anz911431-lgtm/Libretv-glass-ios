@@ -41,7 +41,7 @@ enum AppTab: String, CaseIterable, Identifiable {
         case .search: return "magnifyingglass"
         case .favorites: return "heart.fill"
         case .history: return "clock.arrow.circlepath"
-        case .mine: return "leaf.fill"
+        case .mine: return "person.crop.circle.fill"
         }
     }
 }
