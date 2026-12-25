@@ -45,6 +45,8 @@ struct HomeView: View {
     @State private var selectedFixed: String? = nil
     @State private var selectedSubtype: String? = nil
     @Namespace private var chipNamespace
+    @Namespace private var glassNamespace
+    @State private var subtypeExpanded = false
     @State private var loading = false
     @State private var errorText: String? = nil
     @State private var page = 1
@@ -66,12 +68,7 @@ struct HomeView: View {
                         )
                     } else {
                         if settings.showCategories {
-                            categoryBar
-                            if let selectedFixed,
-                               let fixed = fixedCategories.first(where: { $0.name == selectedFixed }) {
-                                subtypeBar(fixed)
-                                    .transition(.opacity.combined(with: .move(edge: .top)))
-                            }
+                            categorySection
                         }
                         if let errorText, items.isEmpty {
                             EmptyStateView(icon: "wifi.exclamationmark",
@@ -142,6 +139,38 @@ struct HomeView: View {
             : Array(store.enabledSources.prefix(1))
     }
 
+    /// 分类区：iOS 26 用 GlassEffectContainer 包裹分类胶囊与细分面板，
+    /// 选中胶囊与面板以 glassEffectUnion 同 id 融合，展开时面板像从
+    /// 胶囊长出来（系统菜单式玻璃形变），收起时缩回；低版本保持普通展开。
+    @ViewBuilder
+    private var categorySection: some View {
+        if #available(iOS 26.0, *) {
+            GlassEffectContainer(spacing: 10) {
+                categorySectionContent
+            }
+        } else {
+            categorySectionContent
+        }
+    }
+
+    private var categorySectionContent: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            categoryBar
+            if subtypeExpanded,
+               let selectedFixed,
+               let fixed = fixedCategories.first(where: { $0.name == selectedFixed }) {
+                subtypePanel(fixed)
+                    .transition(.opacity
+                        .combined(with: .scale(scale: 0.92, anchor: .top))
+                        .combined(with: .move(edge: .top)))
+            }
+        }
+        .animation(.spring(response: 0.4, dampingFraction: 0.82),
+                   value: subtypeExpanded)
+        .animation(.spring(response: 0.4, dampingFraction: 0.82),
+                   value: selectedFixed)
+    }
+
     private var categoryBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
@@ -149,15 +178,24 @@ struct HomeView: View {
                     withAnimation(.spring(response: 0.42, dampingFraction: 0.78)) {
                         selectedFixed = nil
                         selectedSubtype = nil
+                        subtypeExpanded = false
                     }
                     items = []
                     Task { await reload() }
                 }
                 ForEach(fixedCategories) { fixed in
                     categoryChip(name: fixed.name, selected: selectedFixed == fixed.name) {
-                        withAnimation(.spring(response: 0.42, dampingFraction: 0.78)) {
+                        if selectedFixed == fixed.name {
+                            // 再点已选分类：面板缩回收起/展开，不重新加载
+                            withAnimation(.spring(response: 0.4, dampingFraction: 0.82)) {
+                                subtypeExpanded.toggle()
+                            }
+                            return
+                        }
+                        withAnimation(.spring(response: 0.4, dampingFraction: 0.82)) {
                             selectedFixed = fixed.name
                             selectedSubtype = nil
+                            subtypeExpanded = true
                         }
                         items = []
                         Task { await reload() }
@@ -169,8 +207,17 @@ struct HomeView: View {
         }
     }
 
-    /// 细分类型行：点分类后液态展开，大小适中
-    private func subtypeBar(_ fixed: FixedCategory) -> some View {
+    /// 细分面板：玻璃圆角面板，iOS 26 与选中胶囊同 union id 融合形变；
+    /// 面板身份不随分类切换重建，内容 chips 淡入过渡，避免闪烁。
+    private func subtypePanel(_ fixed: FixedCategory) -> some View {
+        subtypeChips(fixed)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .modifier(SubtypePanelGlass(namespace: glassNamespace))
+    }
+
+    private func subtypeChips(_ fixed: FixedCategory) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 7) {
                 ForEach(fixed.subtypes, id: \.self) { subtype in
@@ -201,6 +248,8 @@ struct HomeView: View {
             }
             .padding(.vertical, 2)
             .padding(.horizontal, 2)
+            .animation(.spring(response: 0.38, dampingFraction: 0.85),
+                       value: fixed.name)
         }
     }
 
@@ -215,10 +264,21 @@ struct HomeView: View {
                 .padding(.vertical, 8)
                 .background {
                     if selected {
-                        // 液态高亮在分类间平滑滑动过渡
-                        Capsule().fill(settings.accent)
-                            .matchedGeometryEffect(id: "categoryHighlight",
-                                                   in: chipNamespace)
+                        // 液态高亮在分类间平滑滑动过渡；iOS 26 用原生玻璃
+                        // 并与细分面板同 union id 融合形变
+                        if #available(iOS 26.0, *) {
+                            Capsule().fill(settings.accent.opacity(0.85))
+                                .glassEffect(.regular.tint(settings.accent),
+                                             in: Capsule())
+                                .glassEffectUnion(id: "categoryMorph",
+                                                  namespace: glassNamespace)
+                                .matchedGeometryEffect(id: "categoryHighlight",
+                                                       in: chipNamespace)
+                        } else {
+                            Capsule().fill(settings.accent)
+                                .matchedGeometryEffect(id: "categoryHighlight",
+                                                       in: chipNamespace)
+                        }
                     } else {
                         Capsule().fill(.ultraThinMaterial)
                     }
@@ -547,3 +607,23 @@ struct SearchView: View {
         report = lines
     }
 }
+
+/// 细分面板玻璃：iOS 26 原生 glassEffect + 与选中胶囊同 union id，
+/// 展开/收起时两块玻璃融合形变；低版本用材质圆角面板近似。
+private struct SubtypePanelGlass: ViewModifier {
+    var namespace: Namespace.ID
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content
+                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 20))
+                .glassEffectUnion(id: "categoryMorph", namespace: namespace)
+        } else {
+            content
+                .background(RoundedRectangle(cornerRadius: 20)
+                    .fill(.ultraThinMaterial))
+                .overlay(RoundedRectangle(cornerRadius: 20)
+                    .stroke(Color.white.opacity(0.35), lineWidth: 0.5))
+        }
+    }
+}
+
