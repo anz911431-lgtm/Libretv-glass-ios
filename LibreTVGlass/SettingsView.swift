@@ -8,22 +8,29 @@ struct SettingsView: View {
     @State private var searchText = ""
     @State private var backupText = ""
     @State private var backupMessage: String? = nil
+    @State private var expandedSections: Set<String> = []   // 子设置默认全部折叠
 
     var body: some View {
         ZStack {
             NatureBackground()
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 16) {
                     searchBar
-                    if matches("预设 主题 背景 玻璃 预览") { previewCard }
-                    if matches("预设 一键 森绿 云雾 樱 晚霞 森夜 极简 影院") { presetSection }
-                    if matches("外观 主题色 背景 远山 底栏 滑块 液态玻璃 深色 浅色 玻璃 透明 模糊 圆角") { appearanceSection }
-                    if matches("布局 海报 列数 间距 边距 比例 角标 备注 副标题 字体") { layoutSection }
-                    if matches("首页 搜索 分类 排序 聚合 去重 超时") { homeSearchSection }
-                    if matches("清晰度 画质 2160 1080 720 省流 码率") { qualitySection }
-                    if matches("比例 画面 屏幕 分辨率 自定义 填充 缩放 偏移 滤镜 亮度 对比 饱和") { aspectSection }
-                    if matches("播放 倍速 连播 续播 长按 快进 选集 探测 换线 诊断 失败") { playbackSection }
-                    if matches("备份 导出 导入 重置 恢复默认") { backupSection }
+                    // 整体大玻璃框：全部子设置在一个大框内，分隔线分开，
+                    // 每组默认折叠，点标题展开调节（搜索时自动展开命中的组）
+                    VStack(alignment: .leading, spacing: 0) {
+                        if matches("预设 主题 背景 玻璃 预览") { previewCard }
+                        if matches("预设 一键 森绿 云雾 樱 晚霞 森夜 极简 影院") { presetSection }
+                        if matches("外观 主题色 背景 远山 底栏 滑块 液态玻璃 深色 浅色 玻璃 透明 模糊 圆角") { appearanceSection }
+                        if matches("布局 海报 列数 间距 边距 比例 角标 备注 副标题 字体") { layoutSection }
+                        if matches("首页 搜索 分类 排序 聚合 去重 超时") { homeSearchSection }
+                        if matches("清晰度 画质 2160 1080 720 省流 码率") { qualitySection }
+                        if matches("比例 画面 屏幕 分辨率 自定义 填充 缩放 偏移 滤镜 亮度 对比 饱和") { aspectSection }
+                        if matches("播放 倍速 连播 续播 长按 快进 选集 探测 换线 诊断 失败") { playbackSection }
+                        if matches("备份 导出 导入 重置 恢复默认") { backupSection }
+                    }
+                    .padding(.vertical, 4)
+                    .glassCard()
                 }
                 .padding(CGFloat(settings.pagePadding))
                 .padding(.bottom, 24)
@@ -65,20 +72,16 @@ struct SettingsView: View {
         .glassCard(interactive: true)
     }
 
-    // 实时预览
+    // 实时预览（子设置，默认折叠）
     private var previewCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        sectionCard(title: "液态玻璃预览") {
             HStack(spacing: 10) {
                 Image(systemName: "leaf.fill")
                     .font(.system(size: 22))
                     .foregroundStyle(settings.accent)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("液态玻璃预览")
-                        .font(.system(size: 16 * settings.fontScale, weight: .bold, design: .rounded))
-                    Text("拖动下面的滑块，这里实时变化")
-                        .font(.system(size: 12.5 * settings.fontScale))
-                        .foregroundStyle(.secondary)
-                }
+                Text("拖动下面的滑块，这里实时变化")
+                    .font(.system(size: 12.5 * settings.fontScale))
+                    .foregroundStyle(.secondary)
                 Spacer()
                 GlassToggle(isOn: $settings.glassInteractive)
             }
@@ -91,8 +94,6 @@ struct SettingsView: View {
             }
             .font(.system(size: 13 * settings.fontScale))
         }
-        .padding(18)
-        .glassCard(interactive: true)
     }
 
     private var presetSection: some View {
@@ -375,15 +376,46 @@ struct SettingsView: View {
 
     // MARK: 小组件
 
+    /// 子设置组：大玻璃框内的一段，标题行可点折叠/展开（默认折叠），
+    /// 组与组之间以分隔线分开；搜索时命中的组自动展开
     private func sectionCard<Content: View>(title: String,
                                             @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            SectionTitle(text: title)
-            content()
+        let isOpen = expandedSections.contains(title)
+            || !searchText.trimmingCharacters(in: .whitespaces).isEmpty
+        return VStack(alignment: .leading, spacing: 0) {
+            Button {
+                withAnimation(.spring(response: 0.38, dampingFraction: 0.85)) {
+                    if expandedSections.contains(title) {
+                        expandedSections.remove(title)
+                    } else {
+                        expandedSections.insert(title)
+                    }
+                }
+            } label: {
+                HStack {
+                    SectionTitle(text: title)
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Color.primary.opacity(0.55))
+                        .rotationEffect(.degrees(isOpen ? 90 : 0))
+                }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 14)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if isOpen {
+                VStack(alignment: .leading, spacing: 14) {
+                    content()
+                }
+                .padding(.horizontal, 18)
+                .padding(.bottom, 16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            Divider().padding(.leading, 18)
         }
-        .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .glassCard()
     }
 
     private func rowLabel(_ text: String) -> some View {
@@ -459,18 +491,10 @@ struct MineView: View {
                         .buttonStyle(.plain)
                         Divider().padding(.leading, 70)
                         NavigationLink {
-                            NetworkRulesView()
+                            SettingsHubView()
                         } label: {
-                            menuRow(icon: "shield.lefthalf.filled",
-                                    title: "网络配置")
-                        }
-                        .buttonStyle(.plain)
-                        Divider().padding(.leading, 70)
-                        NavigationLink {
-                            SettingsView()
-                        } label: {
-                            menuRow(icon: "paintpalette.fill",
-                                    title: "个性化设置")
+                            menuRow(icon: "gearshape.fill",
+                                    title: "设置")
                         }
                         .buttonStyle(.plain)
                         Divider().padding(.leading, 70)
@@ -606,6 +630,66 @@ struct MineView: View {
     }
 
     private func menuRow(icon: String, title: String) -> some View {
+        HStack(spacing: 14) {
+            Image(systemName: icon)
+                .font(.system(size: 19))
+                .foregroundStyle(.white)
+                .frame(width: 42, height: 42)
+                .background(
+                    RoundedRectangle(cornerRadius: 13, style: .continuous)
+                        .fill(LinearGradient(colors: [settings.accent.opacity(0.75), settings.accent],
+                                             startPoint: .topLeading, endPoint: .bottomTrailing))
+                )
+            Text(title)
+                .font(.system(size: 16 * settings.fontScale, weight: .semibold))
+                .foregroundStyle(.primary)
+            Spacer()
+            Image(systemName: "chevron.right")
+                .foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .contentShape(Rectangle())
+    }
+}
+
+// MARK: - 设置（总父选项：个性化设置 + 网络设置）
+
+struct SettingsHubView: View {
+    @EnvironmentObject private var settings: SettingsStore
+
+    var body: some View {
+        ZStack {
+            NatureBackground()
+            ScrollView {
+                VStack(spacing: 0) {
+                    NavigationLink {
+                        SettingsView()
+                    } label: {
+                        hubRow(icon: "paintpalette.fill", title: "个性化设置")
+                    }
+                    .buttonStyle(.plain)
+                    Divider().padding(.leading, 70)
+                    NavigationLink {
+                        NetworkRulesView()
+                    } label: {
+                        hubRow(icon: "shield.lefthalf.filled", title: "网络设置")
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.vertical, 4)
+                .glassCard()
+                .padding(CGFloat(settings.pagePadding))
+                .padding(.bottom, 24)
+            }
+        }
+        .navigationTitle("设置")
+        .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func hubRow(icon: String, title: String) -> some View {
         HStack(spacing: 14) {
             Image(systemName: icon)
                 .font(.system(size: 19))

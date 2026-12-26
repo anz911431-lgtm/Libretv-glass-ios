@@ -2,7 +2,7 @@ import SwiftUI
 
 // MARK: - 首页固定分类
 
-/// 首页固定九分类：与源站分类按名称关键词匹配；
+/// 首页固定分类：与源站分类按名称关键词匹配；
 /// 匹配不到时用分类名跨源关键词搜索兜底。
 /// 点细分类型后以细分词跨源关键词搜索（CMS 接口无题材参数，
 /// 关键词搜索是唯一可靠的跨源实现，部分源站会匹配类型/演员字段）。
@@ -18,18 +18,12 @@ let fixedCategories: [FixedCategory] = [
                   subtypes: ["动作", "科幻", "喜剧", "剧情", "爱情", "悬疑", "恐怖", "战争", "历史", "武侠", "冒险", "纪录"]),
     FixedCategory(name: "电视剧", keywords: ["电视剧", "连续剧", "剧集"],
                   subtypes: ["剧情", "爱情", "悬疑", "古装", "都市", "战争", "武侠", "家庭", "犯罪", "历史"]),
-    FixedCategory(name: "综艺", keywords: ["综艺"],
-                  subtypes: ["真人秀", "脱口秀", "音乐", "搞笑", "访谈", "选秀", "美食", "旅行"]),
-    FixedCategory(name: "国产动漫", keywords: ["国产动漫", "国漫", "国产动画"],
-                  subtypes: ["玄幻", "武侠", "搞笑", "热血", "恋爱", "冒险", "科幻"]),
-    FixedCategory(name: "日本动漫", keywords: ["日本动漫", "日漫", "日本动画"],
-                  subtypes: ["热血", "恋爱", "搞笑", "冒险", "科幻", "悬疑", "治愈", "校园"]),
-    FixedCategory(name: "美剧", keywords: ["美剧", "欧美剧"],
-                  subtypes: ["剧情", "犯罪", "科幻", "悬疑", "喜剧", "动作", "恐怖"]),
-    FixedCategory(name: "韩剧", keywords: ["韩剧", "韩国剧"],
-                  subtypes: ["爱情", "剧情", "喜剧", "悬疑", "古装", "家庭"]),
+    FixedCategory(name: "动漫", keywords: ["动漫", "国产动漫", "日本动漫", "国漫", "日漫"],
+                  subtypes: ["国产动漫", "日本动漫", "热血", "恋爱", "搞笑", "冒险", "科幻", "玄幻", "治愈", "校园", "悬疑"]),
     FixedCategory(name: "动画片", keywords: ["动画片", "动画电影", "动漫电影"],
                   subtypes: ["冒险", "喜剧", "家庭", "奇幻", "动作", "治愈"]),
+    FixedCategory(name: "综艺", keywords: ["综艺"],
+                  subtypes: ["真人秀", "脱口秀", "音乐", "搞笑", "访谈", "选秀", "美食", "旅行"]),
     FixedCategory(name: "赛事", keywords: ["赛事", "体育", "比赛"],
                   subtypes: ["足球", "篮球", "电竞", "格斗", "赛车", "网球"]),
 ]
@@ -45,8 +39,6 @@ struct HomeView: View {
     @State private var selectedFixed: String? = nil
     @State private var selectedSubtype: String? = nil
     @Namespace private var chipNamespace
-    @Namespace private var glassNamespace
-    @State private var subtypeExpanded = false
     @State private var loading = false
     @State private var errorText: String? = nil
     @State private var page = 1
@@ -125,36 +117,11 @@ struct HomeView: View {
             : Array(store.enabledSources.prefix(1))
     }
 
-    /// 分类区：iOS 26 用 GlassEffectContainer 包裹分类胶囊与细分面板，
-    /// 选中胶囊与面板以 glassEffectUnion 同 id 融合，展开时面板像从
-    /// 胶囊长出来（系统菜单式玻璃形变），收起时缩回；低版本保持普通展开。
-    @ViewBuilder
+    /// 分类区：点分类胶囊弹出 iOS 原生 Menu，细分竖条排列（与历史页
+    /// 名称选项同样的系统菜单效果）；菜单首项「全部」选分类本身，
+    /// 选细分后加载，再点已选分类选「全部」即取消细分。
     private var categorySection: some View {
-        if #available(iOS 26.0, *) {
-            GlassEffectContainer(spacing: 10) {
-                categorySectionContent
-            }
-        } else {
-            categorySectionContent
-        }
-    }
-
-    private var categorySectionContent: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            categoryBar
-            if subtypeExpanded,
-               let selectedFixed,
-               let fixed = fixedCategories.first(where: { $0.name == selectedFixed }) {
-                subtypePanel(fixed)
-                    .transition(.opacity
-                        .combined(with: .scale(scale: 0.92, anchor: .top))
-                        .combined(with: .move(edge: .top)))
-            }
-        }
-        .animation(.spring(response: 0.4, dampingFraction: 0.82),
-                   value: subtypeExpanded)
-        .animation(.spring(response: 0.4, dampingFraction: 0.82),
-                   value: selectedFixed)
+        categoryBar
     }
 
     private var categoryBar: some View {
@@ -164,28 +131,12 @@ struct HomeView: View {
                     withAnimation(.spring(response: 0.42, dampingFraction: 0.78)) {
                         selectedFixed = nil
                         selectedSubtype = nil
-                        subtypeExpanded = false
                     }
                     items = []
                     Task { await reload() }
                 }
                 ForEach(fixedCategories) { fixed in
-                    categoryChip(name: fixed.name, selected: selectedFixed == fixed.name) {
-                        if selectedFixed == fixed.name {
-                            // 再点已选分类：面板缩回收起/展开，不重新加载
-                            withAnimation(.spring(response: 0.4, dampingFraction: 0.82)) {
-                                subtypeExpanded.toggle()
-                            }
-                            return
-                        }
-                        withAnimation(.spring(response: 0.4, dampingFraction: 0.82)) {
-                            selectedFixed = fixed.name
-                            selectedSubtype = nil
-                            subtypeExpanded = true
-                        }
-                        items = []
-                        Task { await reload() }
-                    }
+                    categoryMenu(fixed)
                 }
             }
             .padding(.vertical, 2)
@@ -193,83 +144,77 @@ struct HomeView: View {
         }
     }
 
-    /// 细分面板：玻璃圆角面板，iOS 26 与选中胶囊同 union id 融合形变；
-    /// 面板身份不随分类切换重建，内容 chips 淡入过渡，避免闪烁。
-    private func subtypePanel(_ fixed: FixedCategory) -> some View {
-        subtypeChips(fixed)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity, alignment: .leading)   // 高度随纵向网格自适应，纵向展开
-            .modifier(SubtypePanelGlass(namespace: glassNamespace))
+    /// 分类胶囊 + 原生 Menu：细分竖向列出，选中项带勾
+    private func categoryMenu(_ fixed: FixedCategory) -> some View {
+        let isSelected = selectedFixed == fixed.name
+        return Menu {
+            Button {
+                selectCategory(fixed, subtype: nil)
+            } label: {
+                if isSelected && selectedSubtype == nil {
+                    Label("全部\(fixed.name)", systemImage: "checkmark")
+                } else {
+                    Text("全部\(fixed.name)")
+                }
+            }
+            Divider()
+            ForEach(fixed.subtypes, id: \.self) { subtype in
+                Button {
+                    selectCategory(fixed, subtype: subtype)
+                } label: {
+                    if isSelected && selectedSubtype == subtype {
+                        Label(subtype, systemImage: "checkmark")
+                    } else {
+                        Text(subtype)
+                    }
+                }
+            }
+        } label: {
+            chipLabel(name: isSelected && selectedSubtype != nil
+                        ? "\(fixed.name) · \(selectedSubtype!)"
+                        : fixed.name,
+                      selected: isSelected)
+        }
     }
 
-    private func subtypeChips(_ fixed: FixedCategory) -> some View {
-        // 纵向多行网格排列：自适应列宽，自动换行
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 64), spacing: 7)],
-                  alignment: .leading, spacing: 7) {
-                ForEach(fixed.subtypes, id: \.self) { subtype in
-                    Button {
-                        withAnimation(.spring(response: 0.38, dampingFraction: 0.8)) {
-                            selectedSubtype = selectedSubtype == subtype ? nil : subtype
-                        }
-                        items = []
-                        Task { await reload() }
-                    } label: {
-                        Text(subtype)
-                            .font(.system(size: 12.5 * settings.fontScale,
-                                          weight: selectedSubtype == subtype ? .bold : .regular))
-                            // 选中：白字在最上层，实色 accent 在下层，
-                            // 不用 tint 玻璃混合文字，避免绿字压绿底看不清
-                            .foregroundStyle(selectedSubtype == subtype
-                                             ? Color.white
-                                             : Color.primary.opacity(0.75))
-                            .zIndex(1)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
-                            .frame(maxWidth: .infinity)
-                            .background(
-                                Capsule().fill(selectedSubtype == subtype
-                                               ? AnyShapeStyle(settings.accent)
-                                               : AnyShapeStyle(.ultraThinMaterial))
-                            )
-                            .overlay(Capsule().stroke(Color.white.opacity(0.35), lineWidth: 0.5))
-                    }
-                    .buttonStyle(.plain)
-                }
-            .padding(.vertical, 2)
-            .padding(.horizontal, 2)
-            .animation(.spring(response: 0.38, dampingFraction: 0.85),
-                       value: fixed.name)
+    private func selectCategory(_ fixed: FixedCategory, subtype: String?) {
+        withAnimation(.spring(response: 0.4, dampingFraction: 0.82)) {
+            selectedFixed = fixed.name
+            selectedSubtype = subtype
         }
+        items = []
+        Task { await reload() }
     }
 
     private func categoryChip(name: String, selected: Bool,
                               action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(name)
-                .font(.system(size: 13.5 * settings.fontScale,
-                              weight: selected ? .bold : .regular))
-                // 选中：白色粗体在最上层，实色 accent 胶囊在下层；
-                // 不再用 glassEffect tint，避免绿字被绿玻璃混合看不清，
-                // 玻璃感只保留下方描边高光
-                .foregroundStyle(selected ? Color.white : Color.primary.opacity(0.8))
-                .zIndex(1)
-                .padding(.horizontal, 15)
-                .padding(.vertical, 8)
-                .background {
-                    if selected {
-                        // 实色高亮在分类间平滑滑动过渡
-                        Capsule().fill(settings.accent)
-                            .matchedGeometryEffect(id: "categoryHighlight",
-                                                   in: chipNamespace)
-                    } else {
-                        Capsule().fill(.ultraThinMaterial)
-                    }
-                }
-                .overlay(Capsule().stroke(Color.white.opacity(0.4), lineWidth: 0.5))
-                .scaleEffect(selected ? 1.04 : 1.0)
+            chipLabel(name: name, selected: selected)
         }
         .buttonStyle(.plain)
+    }
+
+    /// 分类胶囊外观：选中实色 accent + 白色粗体字在最上层，
+    /// 不用 glassEffect tint，避免绿字被绿玻璃混合看不清
+    private func chipLabel(name: String, selected: Bool) -> some View {
+        Text(name)
+            .font(.system(size: 13.5 * settings.fontScale,
+                          weight: selected ? .bold : .regular))
+            .foregroundStyle(selected ? Color.white : Color.primary.opacity(0.8))
+            .zIndex(1)
+            .padding(.horizontal, 15)
+            .padding(.vertical, 8)
+            .background {
+                if selected {
+                    Capsule().fill(settings.accent)
+                        .matchedGeometryEffect(id: "categoryHighlight",
+                                               in: chipNamespace)
+                } else {
+                    Capsule().fill(.ultraThinMaterial)
+                }
+            }
+            .overlay(Capsule().stroke(Color.white.opacity(0.4), lineWidth: 0.5))
+            .scaleEffect(selected ? 1.04 : 1.0)
     }
 
     /// 按固定分类在某源的分类表里找匹配的源分类 id
@@ -446,6 +391,7 @@ struct SearchView: View {
     @State private var report: [String] = []
     @State private var hasSearched = false
     @State private var searchGeneration = 0
+    @FocusState private var searchFocused: Bool
 
     var body: some View {
         ZStack {
@@ -494,12 +440,14 @@ struct SearchView: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
+    /// 搜索栏默认占满整行向右延长；聚焦（点击）后搜索按钮自动出现
     private var searchBar: some View {
         HStack(spacing: 10) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass")
                     .foregroundStyle(.secondary)
                 TextField("搜片名、演员…", text: $keyword)
+                    .focused($searchFocused)
                     .submitLabel(.search)
                     .onSubmit { dismissKeyboard(); Task { await search() } }
                 if !keyword.isEmpty {
@@ -516,13 +464,17 @@ struct SearchView: View {
             .padding(.vertical, 12)
             .glassCard(interactive: true)
 
-            Button("搜索") {
-                dismissKeyboard()
-                Task { await search() }
+            if searchFocused {
+                Button("搜索") {
+                    dismissKeyboard()
+                    Task { await search() }
+                }
+                .buttonStyle(GlassButtonStyle(prominent: true))
+                .disabled(keyword.trimmingCharacters(in: .whitespaces).isEmpty || searching)
+                .transition(.move(edge: .trailing).combined(with: .opacity))
             }
-            .buttonStyle(GlassButtonStyle(prominent: true))
-            .disabled(keyword.trimmingCharacters(in: .whitespaces).isEmpty || searching)
         }
+        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: searchFocused)
     }
 
     private func search() async {
@@ -597,23 +549,3 @@ struct SearchView: View {
         report = lines
     }
 }
-
-/// 细分面板玻璃：iOS 26 原生 glassEffect + 与选中胶囊同 union id，
-/// 展开/收起时两块玻璃融合形变；低版本用材质圆角面板近似。
-private struct SubtypePanelGlass: ViewModifier {
-    var namespace: Namespace.ID
-    func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
-            content
-                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 20))
-                .glassEffectUnion(id: "categoryMorph", namespace: namespace)
-        } else {
-            content
-                .background(RoundedRectangle(cornerRadius: 20)
-                    .fill(.ultraThinMaterial))
-                .overlay(RoundedRectangle(cornerRadius: 20)
-                    .stroke(Color.white.opacity(0.35), lineWidth: 0.5))
-        }
-    }
-}
-

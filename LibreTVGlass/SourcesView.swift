@@ -25,41 +25,53 @@ struct SourcesView: View {
                         .font(.system(size: 13 * settings.fontScale))
                         .foregroundStyle(.secondary)
 
-                    if store.sources.isEmpty {
-                        EmptyStateView(icon: "antenna.radiowaves.left.and.right",
-                                       title: "还没有源",
-                                       message: "点右上角 + 添加第一个接口。")
-                    } else {
-                        ForEach(store.sources) { source in
-                            sourceRow(source)
+                    // 整体大玻璃框：源列表、添加与备份都在一个大框内，
+                    // 条目之间以分隔线分开
+                    VStack(spacing: 0) {
+                        if store.sources.isEmpty {
+                            EmptyStateView(icon: "antenna.radiowaves.left.and.right",
+                                           title: "还没有源",
+                                           message: "点右上角 + 添加第一个接口。")
+                                .padding(.vertical, 8)
+                        } else {
+                            ForEach(Array(store.sources.enumerated()), id: \.element.id) { index, source in
+                                if index > 0 {
+                                    Divider().padding(.leading, 16)
+                                }
+                                sourceRow(source)
+                            }
                         }
-                    }
-
-                    Button {
-                        showingAdd = true
-                    } label: {
-                        Label("添加影视源", systemImage: "plus.circle.fill")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(GlassButtonStyle(prominent: true))
-
-                    HStack(spacing: 10) {
+                        Divider().padding(.leading, 16)
                         Button {
-                            exportPassword = ""
-                            showingExportPassword = true
+                            showingAdd = true
                         } label: {
-                            Label("导出备份", systemImage: "square.and.arrow.up")
+                            Label("添加影视源", systemImage: "plus.circle.fill")
                                 .frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(GlassButtonStyle())
-                        Button {
-                            showingImporter = true
-                        } label: {
-                            Label("导入备份", systemImage: "square.and.arrow.down")
-                                .frame(maxWidth: .infinity)
+                        .buttonStyle(GlassButtonStyle(prominent: true))
+                        .padding(14)
+                        Divider().padding(.leading, 16)
+                        HStack(spacing: 10) {
+                            Button {
+                                exportPassword = ""
+                                showingExportPassword = true
+                            } label: {
+                                Label("导出备份", systemImage: "square.and.arrow.up")
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(GlassButtonStyle())
+                            Button {
+                                showingImporter = true
+                            } label: {
+                                Label("导入备份", systemImage: "square.and.arrow.down")
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(GlassButtonStyle())
                         }
-                        .buttonStyle(GlassButtonStyle())
+                        .padding(14)
                     }
+                    .padding(.vertical, 4)
+                    .glassCard()
                     Text("备份包含全部源、收藏与观看历史，导出时用密码加密。换签名或重装前先导出，装好后导入即可恢复。")
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
@@ -234,7 +246,6 @@ struct SourcesView: View {
             }
         }
         .padding(14)
-        .glassCard()
         .opacity(source.enabled ? 1 : 0.55)
     }
 
