@@ -95,6 +95,9 @@ struct PlayerView: View {
     @State private var isFullscreen = false
     @State private var stallTask: Task<Void, Never>? = nil
     @State private var userPaused = false
+    @State private var originalBrightness: CGFloat? = nil
+    @State private var fullscreenAppeared = false
+    @State private var portraitLockedFullscreen = false
 
     private let rates: [Double] = [0.75, 1.0, 1.25, 1.5, 2.0, 3.0]
 
@@ -115,45 +118,92 @@ struct PlayerView: View {
             }
         }
         .fullScreenCover(isPresented: $isFullscreen) {
-            ZStack {
-                Color.black.ignoresSafeArea()
-                if let player {
-                    PlayerLayerView(player: player,
-                                    fillMode: settings.fillMode,
-                                    scale: settings.videoScale,
-                                    offsetX: settings.videoOffsetX,
-                                    offsetY: settings.videoOffsetY)
-                        .brightness(settings.videoBrightness)
-                        .contrast(settings.videoContrast)
-                        .saturation(settings.videoSaturation)
-                        .ignoresSafeArea()
-                    if isBuffering {
-                        ProgressView().tint(.white).scaleEffect(1.4)
-                            .offset(y: -60)
-                            .allowsHitTesting(false)
+            GeometryReader { geo in
+                ZStack {
+                    Color.black.ignoresSafeArea()
+                    if let player {
+                        if portraitLockedFullscreen {
+                            // 竖屏锁定：影片居中、上下黑边（主流播放器 letterbox 效果）
+                            VStack(spacing: 0) {
+                                Spacer(minLength: 0)
+                                ZStack {
+                                    PlayerLayerView(player: player,
+                                                    fillMode: settings.fillMode,
+                                                    scale: settings.videoScale,
+                                                    offsetX: settings.videoOffsetX,
+                                                    offsetY: settings.videoOffsetY)
+                                        .brightness(settings.videoBrightness)
+                                        .contrast(settings.videoContrast)
+                                        .saturation(settings.videoSaturation)
+                                    if isBuffering {
+                                        ProgressView().tint(.white).scaleEffect(1.4)
+                                            .allowsHitTesting(false)
+                                    }
+                                    playerOverlay(player, fullscreen: true)
+                                    if longPressing { boostBadge }
+                                }
+                                .aspectRatio(containerRatio(windowSize: geo.size),
+                                             contentMode: .fit)
+                                .frame(width: geo.size.width)
+                                .clipped()
+                                Spacer(minLength: 0)
+                            }
+                        } else {
+                            PlayerLayerView(player: player,
+                                            fillMode: settings.fillMode,
+                                            scale: settings.videoScale,
+                                            offsetX: settings.videoOffsetX,
+                                            offsetY: settings.videoOffsetY)
+                                .brightness(settings.videoBrightness)
+                                .contrast(settings.videoContrast)
+                                .saturation(settings.videoSaturation)
+                                .ignoresSafeArea()
+                            if isBuffering {
+                                ProgressView().tint(.white).scaleEffect(1.4)
+                                    .offset(y: -60)
+                                    .allowsHitTesting(false)
+                            }
+                            playerOverlay(player, fullscreen: true)
+                            if longPressing { boostBadge }
+                        }
+                    } else {
+                        Button("退出全屏") { toggleFullscreen() }
+                            .foregroundStyle(.white)
                     }
-                    playerOverlay(player, fullscreen: true)
-                    if longPressing { boostBadge }
-                } else {
-                    Button("退出全屏") { toggleFullscreen() }
-                        .foregroundStyle(.white)
                 }
+                .scaleEffect(fullscreenAppeared ? 1 : 0.92)
+                .opacity(fullscreenAppeared ? 1 : 0)
             }
             .statusBarHidden(true)
+            .onAppear {
+                withAnimation(.spring(response: 0.45, dampingFraction: 0.88)) {
+                    fullscreenAppeared = true
+                }
+                detectPortraitLock()
+            }
+            .onDisappear { fullscreenAppeared = false }
         }
         .onChange(of: loadError) { _, error in
             if error != nil, isFullscreen {
                 isFullscreen = false
+                portraitLockedFullscreen = false
                 setLandscape(false)
             }
         }
         .onAppear {
             rate = settings.defaultRate
+            if originalBrightness == nil {
+                originalBrightness = UIScreen.main.brightness
+            }
             startPlayback()
         }
         .onDisappear {
             playlistProbeGeneration += 1
             teardown(saveProgress: true)
+            // 滑动调过的屏幕亮度在退出播放时恢复原值
+            if let originalBrightness {
+                UIScreen.main.brightness = originalBrightness
+            }
         }
     }
 
@@ -212,7 +262,7 @@ struct PlayerView: View {
                         .foregroundStyle(.white)
                         .multilineTextAlignment(.center)
                         .padding(.horizontal)
-                    Text("若开着 VPN 播不了，到「我的 → 设置 → 网络设置」给播放域名设小火箭 DIRECT 直连。")
+                    Text("若开着 VPN 播不了，到「我的 → 设置 → 网络」给播放域名设小火箭 DIRECT 直连。")
                         .font(.system(size: 12.5))
                         .foregroundStyle(Color.white.opacity(0.7))
                         .multilineTextAlignment(.center)
@@ -265,8 +315,33 @@ struct PlayerView: View {
     }
 
     private func toggleFullscreen() {
-        isFullscreen.toggle()
+        withAnimation(.spring(response: 0.45, dampingFraction: 0.88)) {
+            isFullscreen.toggle()
+        }
+        if !isFullscreen { portraitLockedFullscreen = false }
         setLandscape(isFullscreen)
+    }
+
+    /// iOS 无公开 API 直接读取「屏幕自动锁定」开关，只能推断：
+    /// 请求横屏后界面仍是竖屏（或设备已横置但界面竖屏），
+    /// 即判定竖屏锁定，改用中间影片 + 上下黑边的 letterbox 全屏。
+    private func detectPortraitLock() {
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 650_000_000)
+            guard isFullscreen else { return }
+            let scene = UIApplication.shared.connectedScenes
+                .first(where: { $0.activationState == .foregroundActive }) as? UIWindowScene
+            let interfacePortrait = scene?.interfaceOrientation.isPortrait ?? true
+            let deviceLandscape = UIDevice.current.orientation.isLandscape
+            if interfacePortrait {
+                withAnimation(.spring(response: 0.45, dampingFraction: 0.88)) {
+                    portraitLockedFullscreen = true
+                }
+                _ = deviceLandscape   // 设备横置而界面竖屏是锁定的强信号，结论相同
+            } else {
+                portraitLockedFullscreen = false
+            }
+        }
     }
 
     private func setLandscape(_ landscape: Bool) {

@@ -8,6 +8,8 @@ final class AppStore: ObservableObject {
     @Published var history: [HistoryItem] = [] { didSet { save(history, key: "history") } }
     /// 播放列表探测到的分片/密钥 CDN 域名（供小火箭分流规则生成）
     @Published var discoveredHosts: [String] = [] { didSet { save(discoveredHosts, key: "discoveredHosts") } }
+    /// 历史搜索词（智能推荐用，纯本地保存，不上传）
+    @Published var searchHistory: [String] = [] { didSet { save(searchHistory, key: "searchHistory") } }
 
     private let defaults = UserDefaults.standard
     private var loading = true
@@ -17,6 +19,7 @@ final class AppStore: ObservableObject {
         favorites = load(key: "favorites") ?? []
         history = load(key: "history") ?? []
         discoveredHosts = load(key: "discoveredHosts") ?? []
+        searchHistory = load(key: "searchHistory") ?? []
         loading = false
     }
 
@@ -95,6 +98,7 @@ final class AppStore: ObservableObject {
             lineName: line.name,
             positionSeconds: position,
             durationSeconds: duration,
+            typeName: item.typeName,
             updatedAt: Date()
         )
         if let index = history.firstIndex(where: { $0.id == entry.id }) {
@@ -120,6 +124,20 @@ final class AppStore: ObservableObject {
     }
 
     func clearHistory() { history = [] }
+
+    // MARK: 历史搜索（智能推荐）
+
+    func recordSearch(_ keyword: String) {
+        let word = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !word.isEmpty else { return }
+        searchHistory.removeAll { $0 == word }
+        searchHistory.insert(word, at: 0)
+        if searchHistory.count > 30 {
+            searchHistory = Array(searchHistory.prefix(30))
+        }
+    }
+
+    func clearSearchHistory() { searchHistory = [] }
 
     // MARK: 分流域名收集
 

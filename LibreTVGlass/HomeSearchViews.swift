@@ -45,6 +45,10 @@ struct HomeView: View {
     @State private var canLoadMore = true
     @State private var loadedKey: String? = nil
     @State private var generation = 0
+    @State private var headerVisible = true
+    @State private var lastScrollOffset: CGFloat = 0
+    @State private var guideTopic: String? = nil
+    @State private var showGuide = false
 
     var body: some View {
         ZStack {
@@ -60,6 +64,9 @@ struct HomeView: View {
                     } else {
                         if settings.showCategories {
                             categorySection
+                        }
+                        if selectedFixed == nil, !recommendedItems.isEmpty {
+                            recommendationSection
                         }
                         if let errorText, items.isEmpty {
                             EmptyStateView(icon: "wifi.exclamationmark",
@@ -80,30 +87,183 @@ struct HomeView: View {
                     }
                 }
                 .padding(CGFloat(settings.pagePadding))
+                .padding(.top, 58)
                 .padding(.bottom, 24)
+                .background(
+                    GeometryReader { geo in
+                        Color.clear.preference(
+                            key: HomeScrollOffsetKey.self,
+                            value: geo.frame(in: .named("homeScroll")).minY)
+                    }
+                )
+            }
+            .coordinateSpace(name: "homeScroll")
+            .onPreferenceChange(HomeScrollOffsetKey.self) { offset in
+                updateHeaderVisibility(offset: offset)
             }
             .scrollDismissesKeyboard(.interactively)
             .refreshable { await reload() }
-        }
-        .navigationTitle("LibreTV Glass")
-        .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
-        .toolbarBackground(.visible, for: .navigationBar)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                NavigationLink {
-                    GuideView()
-                } label: {
-                    Image(systemName: "book")
-                }
-                .accessibilityLabel("使用说明")
+            // 顶部区域（标题 + 使用说明）：向下翻阅自动隐藏，上拉/回顶恢复
+            VStack(spacing: 0) {
+                homeHeader
+                Spacer()
             }
+            .opacity(headerVisible ? 1 : 0)
+            .offset(y: headerVisible ? 0 : -70)
+            .allowsHitTesting(headerVisible)
+        }
+        .toolbar(.hidden, for: .navigationBar)
+        .navigationDestination(isPresented: $showGuide) {
+            GuideView(initialNode: guideTopic)
         }
         .task(id: reloadKey) {
             // 从详情页返回、切换标签时保留列表和翻页位置
             if loadedKey == reloadKey, !items.isEmpty { return }
             await reload()
         }
+    }
+
+    /// 顶部栏：标题 + 使用说明玻璃按钮（点开原生菜单选主题）
+    private var homeHeader: some View {
+        HStack(spacing: 12) {
+            Text("LibreTV Glass")
+                .font(.system(size: 19 * settings.fontScale, weight: .bold))
+                .foregroundStyle(.primary)
+            Spacer()
+            Menu {
+                ForEach(guideTopicTitles, id: \.self) { topic in
+                    Button(topic) {
+                        guideTopic = topic
+                        showGuide = true
+                    }
+                }
+                Divider()
+                Button("全部说明") {
+                    guideTopic = nil
+                    showGuide = true
+                }
+            } label: {
+                Image(systemName: "book")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(settings.accent)
+                    .frame(width: 42, height: 42)
+                    .liquidGlassCircle()
+            }
+            .accessibilityLabel("使用说明")
+        }
+        .padding(.horizontal, CGFloat(settings.pagePadding))
+        .padding(.vertical, 8)
+        .background(.ultraThinMaterial.opacity(0.55))
+    }
+
+    /// 向下翻阅隐藏顶部栏，上拉或回到顶部恢复，平滑过渡
+    private func updateHeaderVisibility(offset: CGFloat) {
+        let delta = offset - lastScrollOffset
+        lastScrollOffset = offset
+        let target: Bool
+        if offset > -50 {
+            target = true            // 接近顶部
+        } else if delta < -10 {
+            target = false           // 向下翻阅
+        } else if delta > 10 {
+            target = true            // 上拉回看
+        } else {
+            return
+        }
+        if target != headerVisible {
+            withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) {
+                headerVisible = target
+            }
+        }
+    }
+
+    // MARK: 智能推荐（纯本地：历史搜索 + 观看时长 + 收藏）
+
+    /// 类型偏好权重：观看时长越长权重越高（长优先、短靠后），
+    /// 收藏加权；全部只在本机计算，不上传任何数据
+    private var typeWeights: [String: Double] {
+        var weights: [String: Double] = [:]
+        let watched = store.history.sorted { $0.positionSeconds > $1.positionSeconds }
+        for (index, entry) in watched.enumerated() {
+            guard let type = entry.typeName, !type.isEmpty else { continue }
+            let durationWeight = min(entry.positionSeconds / 600.0, 6.0)  // 看满 10 分钟起高权重
+            let rankWeight = 1.0 / Double(index + 1)
+            weights[type, default: 0] += durationWeight * rankWeight + rankWeight
+        }
+        for favorite in store.favorites {
+            if let type = favorite.typeName, !type.isEmpty {
+                weights[type, default: 0] += 2.0
+            }
+        }
+        return weights
+    }
+
+    private func recommendationScore(_ item: VideoItem) -> Double {
+        var score = typeWeights[item.typeName] ?? 0
+        // 历史搜索词命中片名/类型/演员/导演，越近搜的权重越高
+        for (index, word) in store.searchHistory.enumerated() {
+            let fields = [item.name, item.typeName, item.actor, item.director]
+            if fields.contains(where: { $0.contains(word) }) {
+                score += 3.0 / Double(index + 1)
+            }
+        }
+        return score
+    }
+
+    private var recommendedItems: [VideoItem] {
+        guard !store.history.isEmpty || !store.favorites.isEmpty
+                || !store.searchHistory.isEmpty else { return [] }
+        let watchedNames = Set(store.history.map { $0.name })
+        return items
+            .filter { !watchedNames.contains($0.name) }
+            .map { (item: $0, score: recommendationScore($0)) }
+            .filter { $0.score > 0 }
+            .sorted { $0.score > $1.score }
+            .prefix(8)
+            .map { $0.item }
+    }
+
+    private var recommendationSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
+                Image(systemName: "sparkles").foregroundStyle(settings.accent)
+                Text("猜你喜欢")
+                    .font(.system(size: 16 * settings.fontScale, weight: .bold))
+                Text("根据你的观看与搜索")
+                    .font(.system(size: 12 * settings.fontScale))
+                    .foregroundStyle(.secondary)
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(alignment: .top, spacing: 12) {
+                    ForEach(recommendedItems) { item in
+                        NavigationLink(value: item) {
+                            VideoCard(item: item)
+                                .frame(width: 128)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+        }
+    }
+
+    /// 随机打散：按类型分组、组内与组序随机、轮流取片，
+    /// 避免整屏同类型；每次刷新顺序不同
+    private func diversified(_ list: [VideoItem]) -> [VideoItem] {
+        var groups: [String: [VideoItem]] = [:]
+        for item in list {
+            groups[item.typeName.isEmpty ? "其他" : item.typeName, default: []].append(item)
+        }
+        var queues = groups.values.map { $0.shuffled() }.shuffled()
+        var result: [VideoItem] = []
+        while !queues.isEmpty {
+            for index in queues.indices.reversed() {
+                result.append(queues[index].removeFirst())
+                if queues[index].isEmpty { queues.remove(at: index) }
+            }
+        }
+        return result
     }
 
     private var reloadKey: String {
@@ -302,6 +462,11 @@ struct HomeView: View {
             }
         }
         guard current == generation else { return }
+        if settings.homeSort == .sourceOrder, !items.isEmpty {
+            withAnimation(.easeInOut(duration: 0.3)) {
+                items = diversified(items)
+            }
+        }
         loadedKey = key
         if items.isEmpty { errorText = firstError ?? "源站暂无数据" }
     }
@@ -333,15 +498,18 @@ struct HomeView: View {
                         matchedID: matchedIDs[src.id] ?? nil))
                 }
             }
+            var fresh: [VideoItem] = []
             for await result in group {
                 guard current == generation, let list = result else { continue }
                 succeeded += 1
                 for item in list where !seen.contains(item.name) {
                     seen.insert(item.name)
-                    items.append(item)
+                    fresh.append(item)
                     added += 1
                 }
             }
+            items.append(contentsOf: settings.homeSort == .sourceOrder
+                         ? diversified(fresh) : fresh)
         }
         guard current == generation else { return }
         if succeeded == 0 {
@@ -399,6 +567,9 @@ struct SearchView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     searchBar
+                    if !hasSearched, !store.searchHistory.isEmpty {
+                        searchHistorySection
+                    }
                     if store.enabledSources.isEmpty {
                         EmptyStateView(icon: "antenna.radiowaves.left.and.right",
                                        title: "还没有影视源",
@@ -477,9 +648,41 @@ struct SearchView: View {
         .animation(.spring(response: 0.35, dampingFraction: 0.85), value: searchFocused)
     }
 
+    private var searchHistorySection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("历史搜索")
+                    .font(.system(size: 13 * settings.fontScale, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button("清空") { store.clearSearchHistory() }
+                    .font(.system(size: 12 * settings.fontScale))
+                    .foregroundStyle(.secondary)
+                    .buttonStyle(.plain)
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(store.searchHistory, id: \.self) { word in
+                        Button(word) {
+                            keyword = word
+                            Task { await search() }
+                        }
+                        .font(.system(size: 13 * settings.fontScale))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .glassCard(interactive: true)
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+        }
+    }
+
     private func search() async {
         let trimmed = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
+        store.recordSearch(trimmed)
         searchGeneration += 1
         let generation = searchGeneration
         searching = true
@@ -547,5 +750,14 @@ struct SearchView: View {
         }
         results = merged
         report = lines
+    }
+}
+
+
+/// 首页滚动偏移（顶部栏自动隐藏用）
+private struct HomeScrollOffsetKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = nextValue()
     }
 }

@@ -134,6 +134,22 @@ extension View {
     func glassCard(interactive: Bool = false) -> some View {
         modifier(GlassCardModifier(interactive: interactive))
     }
+
+    /// iOS 26 原生液态玻璃圆形按钮（interactive 按压形变），低版本 material 兜底
+    @ViewBuilder
+    func liquidGlassCircle() -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            self.glassEffect(Glass.regular.interactive(), in: Circle())
+        } else {
+            self.background(.ultraThinMaterial, in: Circle())
+                .overlay(Circle().stroke(Color.white.opacity(0.5), lineWidth: 0.5))
+        }
+        #else
+        self.background(.ultraThinMaterial, in: Circle())
+            .overlay(Circle().stroke(Color.white.opacity(0.5), lineWidth: 0.5))
+        #endif
+    }
 }
 
 // MARK: - 液态玻璃滑块

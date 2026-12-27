@@ -1,6 +1,6 @@
 import SwiftUI
 import AVKit
-import MediaPlayer
+import UIKit
 
 /// 视频画面上的控制层：单击显示/隐藏，双击切换全屏，播放中 3 秒自动隐藏。
 /// 内嵌播放页与全屏共用。
@@ -25,6 +25,15 @@ struct PlayerOverlay: View {
     @State private var scrubbing: Double? = nil
     @State private var boosting = false
     @State private var hideTask: Task<Void, Never>? = nil
+    // 滑动手势：上下调 App 音量、左右调屏幕亮度（带防误触阈值）
+    private enum DragAxis { case volume, brightness }
+    @State private var dragAxis: DragAxis? = nil
+    @State private var dragStartVolume: Float = 1
+    @State private var dragStartBrightness: CGFloat = 0.5
+    @State private var hudIcon: String? = nil
+    @State private var hudText: String = ""
+    @State private var hudTask: Task<Void, Never>? = nil
+    @State private var volumeTick = 0
 
     var body: some View {
         ZStack {
@@ -37,6 +46,16 @@ struct PlayerOverlay: View {
                     panel = nil
                     scheduleHide()
                 }
+                // 滑动调节：位移超过 28pt 且方向占优（1.4 倍）才触发，
+                // 手指轻碰/手滑不改音量亮度；与单击、双击、长按并行不冲突
+                .simultaneousGesture(
+                    DragGesture(minimumDistance: 28)
+                        .onChanged { value in handleDrag(value) }
+                        .onEnded { _ in
+                            dragAxis = nil
+                            scheduleHUDHide()
+                        }
+                )
                 .onLongPressGesture(minimumDuration: 0.45, perform: {
                     guard isPlaying else { return }
                     boosting = true
@@ -47,6 +66,22 @@ struct PlayerOverlay: View {
                         onBoost(false)
                     }
                 })
+
+            if let hudIcon {
+                VStack(spacing: 6) {
+                    Image(systemName: hudIcon)
+                        .font(.system(size: 22, weight: .semibold))
+                    Text(hudText)
+                        .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 14)
+                .background(RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(Color.black.opacity(0.55)))
+                .allowsHitTesting(false)
+                .transition(.opacity.combined(with: .scale(scale: 0.92)))
+            }
 
             if visible {
                 centerButtons
@@ -59,10 +94,23 @@ struct PlayerOverlay: View {
                     }
                     Spacer()
                     if panel == .volume {
-                        SystemVolumeSlider()
-                            .frame(height: 30)
-                            .padding(.horizontal, 12)
-                            .background(Capsule().fill(Color.black.opacity(0.55)))
+                        // App 本身播放音量（player.volume），不是手机系统音量
+                        HStack(spacing: 10) {
+                            Image(systemName: "speaker.fill")
+                            Slider(value: Binding(
+                                get: { _ = volumeTick; return Double(player.volume) },
+                                set: { player.volume = Float($0); volumeTick += 1 }
+                            ), in: 0...1)
+                            .tint(accent)
+                            Image(systemName: "speaker.wave.3.fill")
+                            Text("\(Int(player.volume * 100))%")
+                                .font(.system(size: 12).monospacedDigit())
+                                .frame(width: 42)
+                        }
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(Capsule().fill(Color.black.opacity(0.55)))
                     }
                     if panel == .quality { qualityRow }
                     progressRow
@@ -180,6 +228,57 @@ struct PlayerOverlay: View {
         scheduleHide()
     }
 
+    private func handleDrag(_ value: DragGesture.Value) {
+        let w = value.translation.width
+        let h = value.translation.height
+        if dragAxis == nil {
+            // 防误触：位移够大且一个方向明显占优才锁定轴向
+            if abs(h) > 28, abs(h) > abs(w) * 1.4 {
+                dragAxis = .volume
+                dragStartVolume = player.volume
+            } else if abs(w) > 28, abs(w) > abs(h) * 1.4 {
+                dragAxis = .brightness
+                dragStartBrightness = UIScreen.main.brightness
+            } else {
+                return
+            }
+        }
+        switch dragAxis {
+        case .volume:
+            // 上滑增大、下滑减小，约 220pt 走满全程
+            let volume = min(max(dragStartVolume - Float(h) / 220, 0), 1)
+            player.volume = volume
+            volumeTick += 1
+            showHUD(icon: volume == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill",
+                    text: "音量 \(Int(volume * 100))%")
+        case .brightness:
+            // 右滑增亮、左滑变暗，约 260pt 走满全程；退出播放恢复原亮度
+            let brightness = min(max(dragStartBrightness + w / 260, 0.02), 1)
+            UIScreen.main.brightness = brightness
+            showHUD(icon: "sun.max.fill",
+                    text: "亮度 \(Int(brightness * 100))%")
+        case nil:
+            break
+        }
+    }
+
+    private func showHUD(icon: String, text: String) {
+        hudTask?.cancel()
+        withAnimation(.easeOut(duration: 0.15)) {
+            hudIcon = icon
+            hudText = text
+        }
+    }
+
+    private func scheduleHUDHide() {
+        hudTask?.cancel()
+        hudTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 800_000_000)
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeIn(duration: 0.25)) { hudIcon = nil }
+        }
+    }
+
     /// 暂停或拖动进度时常驻；打开音量/清晰度面板时多留几秒
     private func scheduleHide() {
         hideTask?.cancel()
@@ -188,8 +287,7 @@ struct PlayerOverlay: View {
             if panel != nil {
                 try? await Task.sleep(nanoseconds: 3_000_000_000)
             }
-            // 音量面板由系统滑块接管触摸，感知不到拖动，所以点画面才收起
-            guard !Task.isCancelled, isPlayingNow, scrubbing == nil, panel != .volume else { return }
+            guard !Task.isCancelled, isPlayingNow, scrubbing == nil else { return }
             visible = false
             panel = nil
         }
@@ -206,8 +304,3 @@ struct PlayerOverlay: View {
     }
 }
 
-/// iOS 不允许 App 直接设置系统音量，只能用系统提供的滑块
-struct SystemVolumeSlider: UIViewRepresentable {
-    func makeUIView(context: Context) -> MPVolumeView { MPVolumeView(frame: .zero) }
-    func updateUIView(_ view: MPVolumeView, context: Context) {}
-}

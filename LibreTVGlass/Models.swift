@@ -64,6 +64,7 @@ struct FavoriteItem: Identifiable, Codable, Hashable {
     var name: String
     var posterURL: String
     var remarks: String
+    var typeName: String? = nil   // 智能推荐的类型偏好（旧数据无此字段，Optional 兼容）
     var addedAt: Date = Date()
 
     init(item: VideoItem) {
@@ -73,6 +74,7 @@ struct FavoriteItem: Identifiable, Codable, Hashable {
         name = item.name
         posterURL = item.posterURL
         remarks = item.remarks
+        typeName = item.typeName
     }
 }
 
@@ -88,6 +90,7 @@ struct HistoryItem: Identifiable, Codable, Hashable {
     var lineName: String
     var positionSeconds: Double = 0
     var durationSeconds: Double = 0
+    var typeName: String? = nil   // 智能推荐的类型偏好（旧数据无此字段，Optional 兼容）
     var updatedAt: Date = Date()
 
     var progress: Double {
