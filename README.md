@@ -55,3 +55,7 @@ open LibreTVGlass.xcodeproj
 - **anz911431-lgtm** — 项目发起与维护
 - **Muse**（Meta AI）— 主要开发：功能实现、液态玻璃界面、播放诊断、安全加固与发布维护
 - **Claude**（Anthropic）— 代码评估与优化：播放控制层、稳定性与数据容错改进
+
+## 许可证
+
+本项目以 [GNU General Public License v3.0](LICENSE) 开源。你可以自由使用、修改和分发本项目，但修改后的版本在分发时必须同样以 GPL-3.0 开源，并保留原版权声明。详见 [LICENSE](LICENSE) 文件。
