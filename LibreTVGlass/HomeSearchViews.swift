@@ -65,9 +65,6 @@ struct HomeView: View {
                         if settings.showCategories {
                             categorySection
                         }
-                        if selectedFixed == nil, !recommendedItems.isEmpty {
-                            recommendationSection
-                        }
                         if let errorText, items.isEmpty {
                             EmptyStateView(icon: "wifi.exclamationmark",
                                            title: "加载失败",
@@ -177,7 +174,7 @@ struct HomeView: View {
         }
     }
 
-    // MARK: 智能推荐（纯本地：历史搜索 + 观看时长 + 收藏）
+    // MARK: 首页智能排序（纯本地：历史搜索 + 观看时长 + 收藏）
 
     /// 类型偏好权重：观看时长越长权重越高（长优先、短靠后），
     /// 收藏加权；全部只在本机计算，不上传任何数据
@@ -198,7 +195,7 @@ struct HomeView: View {
         return weights
     }
 
-    private func recommendationScore(_ item: VideoItem) -> Double {
+    private func homeScore(_ item: VideoItem) -> Double {
         var score = typeWeights[item.typeName] ?? 0
         // 历史搜索词命中片名/类型/演员/导演，越近搜的权重越高
         for (index, word) in store.searchHistory.enumerated() {
@@ -210,42 +207,32 @@ struct HomeView: View {
         return score
     }
 
-    private var recommendedItems: [VideoItem] {
-        guard !store.history.isEmpty || !store.favorites.isEmpty
-                || !store.searchHistory.isEmpty else { return [] }
-        let watchedNames = Set(store.history.map { $0.name })
-        return items
-            .filter { !watchedNames.contains($0.name) }
-            .map { (item: $0, score: recommendationScore($0)) }
-            .filter { $0.score > 0 }
+    /// 首页展示排序：智能算法直接作用于首页列表本身（不另设推荐区）。
+    /// 按历史搜索、观看时长（长优先、短靠后）、收藏类型给已加载影片
+    /// 打分，高分优先；同时保留类型打散——相邻位置尽量不同类型，
+    /// 避免同类扎堆。没有偏好数据时退化为纯随机打散。
+    /// 纯本地计算，不上传任何数据。
+    private func arrangedForHome(_ list: [VideoItem]) -> [VideoItem] {
+        let hasPreference = !store.history.isEmpty || !store.favorites.isEmpty
+            || !store.searchHistory.isEmpty
+        guard hasPreference else { return diversified(list) }
+        // 先随机洗牌再按分数稳定排序：同分（多为 0 分）顺序随机，
+        // 每次刷新不完全一样，保留随机展示感
+        let scored = list.shuffled()
+            .map { (item: $0, score: homeScore($0)) }
             .sorted { $0.score > $1.score }
-            .prefix(8)
-            .map { $0.item }
-    }
-
-    private var recommendationSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 6) {
-                Image(systemName: "sparkles").foregroundStyle(settings.accent)
-                Text("猜你喜欢")
-                    .font(.system(size: 16 * settings.fontScale, weight: .bold))
-                Text("根据你的观看与搜索")
-                    .font(.system(size: 12 * settings.fontScale))
-                    .foregroundStyle(.secondary)
-            }
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .top, spacing: 12) {
-                    ForEach(recommendedItems) { item in
-                        NavigationLink(value: item) {
-                            VideoCard(item: item)
-                                .frame(width: 128)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(.vertical, 2)
-            }
+        var remaining = scored.map { $0.item }
+        var result: [VideoItem] = []
+        var lastType: String? = nil
+        while !remaining.isEmpty {
+            // 取剩余中分数最高、且与上一部类型不同的一部；
+            // 实在只剩同类时才连续放同类
+            let index = remaining.firstIndex { $0.typeName != lastType } ?? 0
+            let next = remaining.remove(at: index)
+            result.append(next)
+            lastType = next.typeName
         }
+        return result
     }
 
     /// 随机打散：按类型分组、组内与组序随机、轮流取片，
@@ -464,7 +451,7 @@ struct HomeView: View {
         guard current == generation else { return }
         if settings.homeSort == .sourceOrder, !items.isEmpty {
             withAnimation(.easeInOut(duration: 0.3)) {
-                items = diversified(items)
+                items = arrangedForHome(items)
             }
         }
         loadedKey = key
@@ -509,7 +496,7 @@ struct HomeView: View {
                 }
             }
             items.append(contentsOf: settings.homeSort == .sourceOrder
-                         ? diversified(fresh) : fresh)
+                         ? arrangedForHome(fresh) : fresh)
         }
         guard current == generation else { return }
         if succeeded == 0 {
