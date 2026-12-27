@@ -203,7 +203,7 @@ struct NetworkRulesView: View {
                     .textFieldStyle(.roundedBorder)
                 HStack {
                     Text("端口").font(.system(size: 14 * settings.fontScale))
-                    TextField("1080", value: $apiProxyPort, format: .number)
+                    TextField("1080", value: $apiProxyPort, format: .number.grouping(.never))
                         .keyboardType(.numberPad)
                         .textFieldStyle(.roundedBorder)
                 }
@@ -246,14 +246,13 @@ struct NetworkRulesView: View {
     private func testAPIProxy() async {
         proxyTesting = true
         defer { proxyTesting = false }
-        guard let proxy = APIProxySettings.current else {
+        guard APIProxySettings.current != nil else {
             proxyTestMessage = "先填主机和端口"
             return
         }
-        let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForRequest = 12
-        config.connectionProxyDictionary = proxy.dictionary
-        let session = URLSession(configuration: config)
+        // 与接口请求同一套会话配置（含代理字典构建），测通即能用
+        let session = CMSClient.makeSession(timeout: 12)
+        defer { session.finishTasksAndInvalidate() }
         let start = Date()
         do {
             let (data, response) = try await session.data(

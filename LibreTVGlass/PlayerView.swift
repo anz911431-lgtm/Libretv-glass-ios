@@ -91,6 +91,10 @@ struct PlayerView: View {
     @State private var crossSourceCandidates: [VideoItem] = []
     @State private var crossSourceSearching = false
     @State private var crossSourceMessage: String? = nil
+    // 换源搜索/续播任务句柄：退出播放页时必须取消，
+    // 否则详情拉回来后会在后台 startPlayback 出声
+    @State private var crossSourceSearchTask: Task<Void, Never>? = nil
+    @State private var crossSourceSwitchTask: Task<Void, Never>? = nil
     @State private var playlistProbeGeneration = 0
     @State private var isFullscreen = false
     @State private var stallTask: Task<Void, Never>? = nil
@@ -922,7 +926,8 @@ struct PlayerView: View {
         }
         crossSourceSearching = true
         let timeout = settings.searchTimeout
-        Task {
+        crossSourceSearchTask?.cancel()
+        crossSourceSearchTask = Task {
             let client = CMSClient(timeout: timeout)
             let outcomes = await withTaskGroup(of: [VideoItem].self) { group in
                 for source in sources {
@@ -937,6 +942,8 @@ struct PlayerView: View {
                 return collected
             }
             await MainActor.run {
+                // 已退出播放页/已取消：旧结果不再上屏
+                guard !Task.isCancelled else { return }
                 crossSourceSearching = false
                 var seen = Set<String>()
                 var merged: [VideoItem] = []
@@ -964,7 +971,8 @@ struct PlayerView: View {
         let position = preservedPosition
         let episodeIndex = context.episodeIndex
         let episodeName = context.episode?.name
-        Task {
+        crossSourceSwitchTask?.cancel()
+        crossSourceSwitchTask = Task {
             var item = candidate
             if item.lines.isEmpty, let source = store.source(by: item.sourceID),
                let detailed = try? await CMSClient(timeout: settings.requestTimeout)
@@ -972,6 +980,8 @@ struct PlayerView: View {
                 item = detailed
             }
             await MainActor.run {
+                // 已退出播放页/已取消：绝不在后台起播出声
+                guard !Task.isCancelled else { return }
                 guard let line = item.lines.first(where: {
                     !$0.episodes.isEmpty && !PlaybackURLClassifier.isWebPageLine($0)
                 }) else {
@@ -1252,6 +1262,11 @@ struct PlayerView: View {
         watchdogTask = nil
         stallTask?.cancel()
         stallTask = nil
+        crossSourceSearchTask?.cancel()
+        crossSourceSearchTask = nil
+        crossSourceSwitchTask?.cancel()
+        crossSourceSwitchTask = nil
+        crossSourceSearching = false
         player?.pause()
         player = nil
         isPlaying = false

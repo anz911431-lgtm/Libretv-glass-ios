@@ -66,6 +66,7 @@ struct FavoritesView: View {
     @State private var loadingItemID: String? = nil
     @State private var errorText: String? = nil
     @State private var detailItem: VideoItem? = nil
+    @State private var playContext: PlayContext? = nil
 
     private var sortedFavorites: [FavoriteItem] {
         switch settings.favoritesSort {
@@ -108,6 +109,9 @@ struct FavoritesView: View {
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $detailItem) { item in
             DetailView(item: item)
+        }
+        .fullScreenCover(item: $playContext) { ctx in
+            PlayerView(context: ctx)
         }
     }
 
@@ -216,6 +220,24 @@ struct FavoritesView: View {
     }
 
     private func open(_ favorite: FavoriteItem) async {
+        // 直达链接收藏：vodID 就是播放地址、没有对应源站，
+        // 点击直接进播放器，不能按源站详情去拉（必然打不开）
+        if favorite.sourceName == "直达链接"
+            || favorite.vodID.hasPrefix("http://")
+            || favorite.vodID.hasPrefix("https://") {
+            let item = VideoItem(
+                sourceID: favorite.sourceID, sourceName: favorite.sourceName,
+                vodID: favorite.vodID, name: favorite.name,
+                posterURL: favorite.posterURL, remarks: favorite.remarks,
+                year: "", area: "", typeName: favorite.typeName ?? "",
+                actor: "", director: "", content: "",
+                lines: [PlayLine(name: "直达",
+                                 episodes: [Episode(name: "播放", url: favorite.vodID)])]
+            )
+            errorText = nil
+            playContext = PlayContext(item: item, line: item.lines[0], episodeIndex: 0)
+            return
+        }
         guard let source = store.source(by: favorite.sourceID) else {
             errorText = "该收藏的源已被删除，请重新添加源后再试。"
             return
@@ -242,6 +264,7 @@ struct HistoryView: View {
     @EnvironmentObject private var settings: SettingsStore
     @State private var playContext: PlayContext? = nil
     @State private var showClearConfirm = false
+    @State private var loadingEntryID: String? = nil
 
     private var sortedHistory: [HistoryItem] {
         switch settings.historySort {
@@ -303,7 +326,7 @@ struct HistoryView: View {
                     Divider().padding(.leading, 86)
                 }
                 Button {
-                    resume(entry)
+                    Task { await resume(entry) }
                 } label: {
                     HStack(spacing: 12) {
                         PosterImage(urlString: entry.posterURL, cornerRadius: 10)
@@ -328,9 +351,13 @@ struct HistoryView: View {
                             }
                         }
                         Spacer()
-                        Image(systemName: "play.circle.fill")
-                            .font(.system(size: 28))
-                            .foregroundStyle(settings.accent)
+                        if loadingEntryID == entry.id {
+                            ProgressView()
+                        } else {
+                            Image(systemName: "play.circle.fill")
+                                .font(.system(size: 28))
+                                .foregroundStyle(settings.accent)
+                        }
                     }
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
@@ -358,7 +385,7 @@ struct HistoryView: View {
         ) {
             ForEach(sortedHistory) { entry in
                 Button {
-                    resume(entry)
+                    Task { await resume(entry) }
                 } label: {
                     VStack(alignment: .leading, spacing: 0) {
                         ZStack(alignment: .bottomLeading) {
@@ -406,11 +433,34 @@ struct HistoryView: View {
         return String(format: "看到 %d:%02d", minutes, seconds)
     }
 
-    private func resume(_ entry: HistoryItem) {
+    /// 历史续播：先按源 + 片 id 重新拉详情，拿到完整线路/剧集列表
+    /// （能选集、连播、换线），定位到上次的线路与集；
+    /// 拉不到（源已删/下架/直达链接）才退回单集续播。
+    private func resume(_ entry: HistoryItem) async {
+        guard loadingEntryID == nil else { return }
+        loadingEntryID = entry.id
+        defer { loadingEntryID = nil }
+        if let source = store.source(by: entry.sourceID),
+           let detailed = try? await CMSClient(timeout: settings.requestTimeout)
+               .detail(source: source, vodID: entry.vodID),
+           !detailed.lines.isEmpty {
+            // 优先上次的线路，其次第一条有集数的线路
+            let line = detailed.lines.first { $0.name == entry.lineName }
+                ?? detailed.lines.first { !$0.episodes.isEmpty }
+            if let line, !line.episodes.isEmpty {
+                // 优先同集地址，其次同集名，最后第一集
+                let index = line.episodes.firstIndex { $0.url == entry.episodeURL }
+                    ?? line.episodes.firstIndex { $0.name == entry.episodeName }
+                    ?? 0
+                playContext = PlayContext(item: detailed, line: line,
+                                          episodeIndex: index)
+                return
+            }
+        }
         let item = VideoItem(
             sourceID: entry.sourceID, sourceName: entry.sourceName, vodID: entry.vodID,
             name: entry.name, posterURL: entry.posterURL, remarks: "", year: "", area: "",
-            typeName: "", actor: "", director: "", content: "",
+            typeName: entry.typeName ?? "", actor: "", director: "", content: "",
             lines: [PlayLine(name: entry.lineName,
                              episodes: [Episode(name: entry.episodeName, url: entry.episodeURL)])]
         )

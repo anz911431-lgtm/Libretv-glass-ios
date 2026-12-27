@@ -66,7 +66,10 @@ struct FavoriteItem: Identifiable, Codable, Hashable {
     var remarks: String
     var typeName: String? = nil   // 智能推荐的类型偏好（旧数据无此字段，Optional 兼容）
     var addedAt: Date = Date()
+}
 
+// 自定义构造器放 extension，避免 struct 内定义导致默认逐成员构造器消失
+extension FavoriteItem {
     init(item: VideoItem) {
         sourceID = item.sourceID
         sourceName = item.sourceName

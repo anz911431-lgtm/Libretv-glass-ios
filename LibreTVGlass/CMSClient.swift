@@ -33,9 +33,11 @@ struct CMSClient {
     /// 若用户在「网络」里配了接口代理，搜片/测活/详情请求走该
     /// HTTP/SOCKS5 代理，播放分片仍由 AVPlayer 直连，两条路互不干扰，
     /// 这样就不用为了加载源站而开着系统代理、播放时又关掉。
-    private static func makeSession() -> URLSession {
+    /// 接口请求与代理连通性测试共用同一套会话配置（含同一
+    /// proxy dictionary 构建路径），保证测通即接口能通
+    static func makeSession(timeout: TimeInterval = 15) -> URLSession {
         let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForRequest = 15
+        config.timeoutIntervalForRequest = timeout
         config.timeoutIntervalForResource = 30
         config.waitsForConnectivity = false
         config.httpMaximumConnectionsPerHost = 4

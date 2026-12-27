@@ -195,10 +195,12 @@ struct HomeView: View {
         return weights
     }
 
-    private func homeScore(_ item: VideoItem) -> Double {
-        var score = typeWeights[item.typeName] ?? 0
+    private func homeScore(_ item: VideoItem,
+                           weights: [String: Double],
+                           searchHistory: [String]) -> Double {
+        var score = weights[item.typeName] ?? 0
         // 历史搜索词命中片名/类型/演员/导演，越近搜的权重越高
-        for (index, word) in store.searchHistory.enumerated() {
+        for (index, word) in searchHistory.enumerated() {
             let fields = [item.name, item.typeName, item.actor, item.director]
             if fields.contains(where: { $0.contains(word) }) {
                 score += 3.0 / Double(index + 1)
@@ -218,8 +220,12 @@ struct HomeView: View {
         guard hasPreference else { return diversified(list) }
         // 先随机洗牌再按分数稳定排序：同分（多为 0 分）顺序随机，
         // 每次刷新不完全一样，保留随机展示感
+        // 权重只预计算一次，避免每部片打分时重算观看历史
+        let weights = typeWeights
+        let searchHistory = store.searchHistory
         let scored = list.shuffled()
-            .map { (item: $0, score: homeScore($0)) }
+            .map { (item: $0, score: homeScore($0, weights: weights,
+                                               searchHistory: searchHistory)) }
             .sorted { $0.score > $1.score }
         var remaining = scored.map { $0.item }
         var result: [VideoItem] = []
@@ -394,6 +400,10 @@ struct HomeView: View {
         // 单源超时压到 10 秒、只试 2 轮，坏源不再拖住整页（16 个源串行曾要等几分钟）
         let client = CMSClient(timeout: min(settings.requestTimeout, 10), maxAttempts: 2)
         let sourcesToLoad = self.sourcesToLoad
+        // 分类在任何 await 之前捕获：期间用户切分类会触发新一轮 reload，
+        // 本轮绝不能读到新分类再把旧请求结果混进新列表
+        let fixed = fixedCategories.first { $0.name == selectedFixed }
+        let subtype = selectedSubtype
         // 选了固定分类时，先并发拉各源分类表做名称匹配（只拉一次并缓存）
         if selectedFixed != nil {
             let missing = sourcesToLoad.filter { categoriesBySource[$0.id] == nil }
@@ -410,8 +420,7 @@ struct HomeView: View {
                 }
             }
         }
-        let fixed = fixedCategories.first { $0.name == selectedFixed }
-        let subtype = selectedSubtype
+        guard current == generation else { return }
         let matchedIDs: [UUID: String?] = Dictionary(
             uniqueKeysWithValues: sourcesToLoad.map { src in
                 (src.id, fixed.flatMap { matchedCategoryID(for: src, fixed: $0) })
@@ -495,6 +504,8 @@ struct HomeView: View {
                     added += 1
                 }
             }
+            // 切分类后旧分类的在途分页绝不能追加进新列表
+            guard current == generation else { return }
             items.append(contentsOf: settings.homeSort == .sourceOrder
                          ? arrangedForHome(fresh) : fresh)
         }

@@ -356,21 +356,28 @@ final class SettingsStore: ObservableObject {
         }
     }
 
+    /// 全部设置键（导出/导入共用同一白名单，键集一致；
+    /// 新增设置项时同步加到这里，reloadFromDefaults 也要补）
+    static let allKeys: [String] = [
+        "themeColor", "backgroundStyle", "appearance", "glassOpacity",
+        "blurRadius", "cornerRadius", "fontScale", "posterColumns",
+        "defaultRate", "autoPlayNext", "resumePlayback", "showSourceBadge",
+        "glassInteractive", "mountainOpacity", "showMountains", "tabBarOpacity",
+        "tabBarLabels", "tabSliderStyle", "gridSpacing", "pagePadding",
+        "posterRatio", "showRemarks", "showSubtitle", "cardPadding",
+        "homeSort", "homeAggregateAll", "showCategories", "searchDedupe",
+        "searchTimeout", "requestTimeout", "quality", "aspectMode",
+        "customAspectWidth", "customAspectHeight", "fillMode", "videoScale",
+        "videoOffsetX", "videoOffsetY", "videoBrightness", "videoContrast",
+        "videoSaturation", "episodeColumns", "longPressRate", "skipSeconds",
+        "showQualityBadge", "probePlaylist", "autoSwitchLineOnFailure", "favoritesLayout",
+        "favoritesSort", "historyLayout", "historySort"
+    ]
+
     /// 导出全部设置为 JSON 文本（备份）
     func exportJSON() -> String {
-        let keys = ["themeColor","backgroundStyle","appearance","glassOpacity","blurRadius",
-                    "cornerRadius","fontScale","posterColumns","defaultRate","autoPlayNext",
-                    "resumePlayback","showSourceBadge","glassInteractive","mountainOpacity",
-                    "showMountains","tabBarOpacity","tabBarLabels","tabSliderStyle","gridSpacing","pagePadding",
-                    "posterRatio","showRemarks","showSubtitle","cardPadding","homeSort",
-                    "homeAggregateAll","showCategories","searchDedupe","searchTimeout",
-                    "requestTimeout","quality","aspectMode","customAspectWidth",
-                    "customAspectHeight","fillMode","videoScale","videoOffsetX","videoOffsetY",
-                    "videoBrightness","videoContrast","videoSaturation","episodeColumns",
-                    "longPressRate","skipSeconds","showQualityBadge","probePlaylist","autoSwitchLineOnFailure",
-                    "favoritesLayout","favoritesSort","historyLayout","historySort"]
         var dict: [String: Any] = [:]
-        for key in keys {
+        for key in Self.allKeys {
             if let value = defaults.object(forKey: key) { dict[key] = value }
         }
         if let data = try? JSONSerialization.data(withJSONObject: dict,
@@ -387,9 +394,16 @@ final class SettingsStore: ObservableObject {
         guard let data = text.data(using: .utf8),
               let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               !dict.isEmpty else { return false }
-        for (key, value) in dict {
+        // 只导入白名单内的设置键，且值只能是字符串/数字/布尔，
+        // 剪贴板里的任意键（如源、历史、代理配置）一律不写入
+        let whitelist = Set(Self.allKeys)
+        var imported = 0
+        for (key, value) in dict where whitelist.contains(key) {
+            guard value is String || value is NSNumber else { continue }
             defaults.set(value, forKey: key)
+            imported += 1
         }
+        guard imported > 0 else { return false }
         reloadFromDefaults()
         return true
     }
@@ -409,14 +423,44 @@ final class SettingsStore: ObservableObject {
         resumePlayback = d.object(forKey: "resumePlayback") as? Bool ?? resumePlayback
         showSourceBadge = d.object(forKey: "showSourceBadge") as? Bool ?? showSourceBadge
         glassInteractive = d.object(forKey: "glassInteractive") as? Bool ?? glassInteractive
+        mountainOpacity = d.object(forKey: "mountainOpacity") as? Double ?? mountainOpacity
+        showMountains = d.object(forKey: "showMountains") as? Bool ?? showMountains
+        tabBarOpacity = d.object(forKey: "tabBarOpacity") as? Double ?? tabBarOpacity
+        tabBarLabels = d.object(forKey: "tabBarLabels") as? Bool ?? tabBarLabels
+        tabSliderStyle = TabSliderStyle(rawValue: d.string(forKey: "tabSliderStyle") ?? "") ?? tabSliderStyle
+        gridSpacing = d.object(forKey: "gridSpacing") as? Double ?? gridSpacing
+        pagePadding = d.object(forKey: "pagePadding") as? Double ?? pagePadding
+        posterRatio = PosterRatioOption(rawValue: d.string(forKey: "posterRatio") ?? "") ?? posterRatio
+        showRemarks = d.object(forKey: "showRemarks") as? Bool ?? showRemarks
+        showSubtitle = d.object(forKey: "showSubtitle") as? Bool ?? showSubtitle
+        cardPadding = d.object(forKey: "cardPadding") as? Double ?? cardPadding
+        homeSort = HomeSortOption(rawValue: d.string(forKey: "homeSort") ?? "") ?? homeSort
+        homeAggregateAll = d.object(forKey: "homeAggregateAll") as? Bool ?? homeAggregateAll
+        showCategories = d.object(forKey: "showCategories") as? Bool ?? showCategories
+        searchDedupe = d.object(forKey: "searchDedupe") as? Bool ?? searchDedupe
+        searchTimeout = d.object(forKey: "searchTimeout") as? Double ?? searchTimeout
+        requestTimeout = d.object(forKey: "requestTimeout") as? Double ?? requestTimeout
         quality = QualityOption(rawValue: d.string(forKey: "quality") ?? "") ?? quality
         aspectMode = AspectMode(rawValue: d.string(forKey: "aspectMode") ?? "") ?? aspectMode
+        customAspectWidth = d.object(forKey: "customAspectWidth") as? Double ?? customAspectWidth
+        customAspectHeight = d.object(forKey: "customAspectHeight") as? Double ?? customAspectHeight
         fillMode = FillMode(rawValue: d.string(forKey: "fillMode") ?? "") ?? fillMode
-        posterRatio = PosterRatioOption(rawValue: d.string(forKey: "posterRatio") ?? "") ?? posterRatio
-        homeSort = HomeSortOption(rawValue: d.string(forKey: "homeSort") ?? "") ?? homeSort
-        tabSliderStyle = TabSliderStyle(rawValue: d.string(forKey: "tabSliderStyle") ?? "") ?? tabSliderStyle
-        autoSwitchLineOnFailure = d.object(forKey: "autoSwitchLineOnFailure") as? Bool ?? autoSwitchLineOnFailure
+        videoScale = d.object(forKey: "videoScale") as? Double ?? videoScale
+        videoOffsetX = d.object(forKey: "videoOffsetX") as? Double ?? videoOffsetX
+        videoOffsetY = d.object(forKey: "videoOffsetY") as? Double ?? videoOffsetY
+        videoBrightness = d.object(forKey: "videoBrightness") as? Double ?? videoBrightness
+        videoContrast = d.object(forKey: "videoContrast") as? Double ?? videoContrast
+        videoSaturation = d.object(forKey: "videoSaturation") as? Double ?? videoSaturation
+        episodeColumns = d.object(forKey: "episodeColumns") as? Int ?? episodeColumns
+        longPressRate = d.object(forKey: "longPressRate") as? Double ?? longPressRate
+        skipSeconds = d.object(forKey: "skipSeconds") as? Double ?? skipSeconds
+        showQualityBadge = d.object(forKey: "showQualityBadge") as? Bool ?? showQualityBadge
         probePlaylist = d.object(forKey: "probePlaylist") as? Bool ?? probePlaylist
+        autoSwitchLineOnFailure = d.object(forKey: "autoSwitchLineOnFailure") as? Bool ?? autoSwitchLineOnFailure
+        favoritesLayout = LibraryLayoutOption(rawValue: d.string(forKey: "favoritesLayout") ?? "") ?? favoritesLayout
+        favoritesSort = LibrarySortOption(rawValue: d.string(forKey: "favoritesSort") ?? "") ?? favoritesSort
+        historyLayout = LibraryLayoutOption(rawValue: d.string(forKey: "historyLayout") ?? "") ?? historyLayout
+        historySort = LibrarySortOption(rawValue: d.string(forKey: "historySort") ?? "") ?? historySort
     }
 
     var accent: Color { themeColor.color }
