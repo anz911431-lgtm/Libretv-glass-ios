@@ -50,16 +50,15 @@ enum SecureClipboard {
 }
 
 /// 备份加密：AES-GCM，密钥由密码经 PBKDF2-HMAC-SHA256
-/// （随机盐 + 高迭代次数，抗离线爆破）派生。
-/// 导入兼容旧版 HKDF 加密备份（信封无 kdf 字段）与明文备份
-/// （明文由上层直接解析，不走这里）。
+/// （随机盐、高迭代）派生。
+/// 1.3.8 及更早的备份用的是 HKDF（没有迭代次数字段），仍可导入；
+/// 明文备份由上层直接解析，不走这里。
 enum BackupCrypto {
-    private static let pbkdf2Iterations = 210_000
+    private static let iterations = 600_000
 
     private struct Envelope: Codable {
         var encrypted: Bool = true
-        var kdf: String? = nil        // "pbkdf2-sha256"；旧备份无此字段 = HKDF
-        var iterations: Int? = nil
+        var iterations: Int? = nil   // 有此字段 = PBKDF2；无 = 旧版 HKDF
         var salt: String
         var payload: String   // AES.GCM.SealedBox combined, base64
     }
@@ -99,11 +98,10 @@ enum BackupCrypto {
         var salt = Data(count: 32)
         _ = salt.withUnsafeMutableBytes { SecRandomCopyBytes(kSecRandomDefault, 32, $0.baseAddress!) }
         guard let key = pbkdf2Key(password: password, salt: salt,
-                                  iterations: pbkdf2Iterations),
+                                  iterations: iterations),
               let sealed = try? AES.GCM.seal(data, using: key),
               let combined = sealed.combined else { return nil }
-        let env = Envelope(kdf: "pbkdf2-sha256",
-                           iterations: pbkdf2Iterations,
+        let env = Envelope(iterations: iterations,
                            salt: salt.base64EncodedString(),
                            payload: combined.base64EncodedString())
         return try? JSONEncoder().encode(env)
@@ -117,10 +115,10 @@ enum BackupCrypto {
               let combined = Data(base64Encoded: env.payload),
               let box = try? AES.GCM.SealedBox(combined: combined) else { return nil }
         let key: SymmetricKey?
-        if env.kdf == "pbkdf2-sha256" {
+        if let storedIterations = env.iterations {
             // 迭代次数钳制，避免恶意文件用天文数字卡死导入
-            let iterations = min(max(env.iterations ?? pbkdf2Iterations, 1), 2_000_000)
-            key = pbkdf2Key(password: password, salt: salt, iterations: iterations)
+            let clamped = min(max(storedIterations, 1), 2_000_000)
+            key = pbkdf2Key(password: password, salt: salt, iterations: clamped)
         } else {
             key = legacyKey(password: password, salt: salt)
         }
