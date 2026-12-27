@@ -45,10 +45,6 @@ enum PlaybackURLClassifier {
         if components.port == 80 { components.port = nil }
         return components.string
     }
-
-    static func isHTTP(_ urlString: String) -> Bool {
-        URL(string: urlString)?.scheme?.lowercased() == "http"
-    }
 }
 
 // MARK: - 播放诊断结果
@@ -109,7 +105,6 @@ enum PlaybackDiagnoser {
         probeCandidates = Array(probeCandidates.prefix(maxProbedPlaylists))
 
         // 并发深探，但分批控制并发数
-        var probed = 0
         var unreachable = 0
         var index = 0
         while index < probeCandidates.count {
@@ -129,7 +124,6 @@ enum PlaybackDiagnoser {
                 return collected
             }
             for (urlString, result) in results {
-                probed += 1
                 // m3u8 列表没拿回来 = 连不上源站/CDN（分流未覆盖或被拒），
                 // 此时 hosts 里只有地址本身域名，规则仍照常给出。
                 // mp4 等直链没有播放列表，不计入连不上。
@@ -139,19 +133,14 @@ enum PlaybackDiagnoser {
                 hosts.formUnion(result.hosts.map { $0.lowercased() })
             }
         }
-        diagnosis.probedPlaylists = probed
+        diagnosis.probedPlaylists = probeCandidates.count
         diagnosis.unreachablePlaylists = unreachable
         diagnosis.hosts = hosts.sorted()
 
-        // 3) 与已知直连清单比对：后缀已被覆盖的域名不再重复给规则
-        let knownSuffixes = Set(knownHosts.compactMap { ShadowrocketRules.suffix(for: $0) })
-        diagnosis.allRules = ShadowrocketRules.suffixRules(hosts: diagnosis.hosts)
-        diagnosis.missingRules = diagnosis.allRules.filter { rule in
-            // rule 形如 DOMAIN-SUFFIX,example.invalid,DIRECT
-            let parts = rule.split(separator: ",")
-            guard parts.count == 3 else { return true }
-            return !knownSuffixes.contains(String(parts[1]))
-        }
+        // 3) 与已知直连清单比对：已覆盖的规则不再重复给
+        let knownRules = Set(ShadowrocketRules.rules(hosts: knownHosts))
+        diagnosis.allRules = ShadowrocketRules.rules(hosts: diagnosis.hosts)
+        diagnosis.missingRules = diagnosis.allRules.filter { !knownRules.contains($0) }
         return diagnosis
     }
 }

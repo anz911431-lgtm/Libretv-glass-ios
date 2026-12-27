@@ -87,6 +87,9 @@ final class AppStore: ObservableObject {
 
     func recordHistory(item: VideoItem, line: PlayLine, episode: Episode,
                        position: Double, duration: Double) {
+        // NaN/无穷大会让 JSONEncoder 失败（整份历史存不下来），这里统一兜底
+        let position = position.isFinite ? max(position, 0) : 0
+        let duration = duration.isFinite ? max(duration, 0) : 0
         var entry = HistoryItem(
             sourceID: item.sourceID,
             sourceName: item.sourceName,
@@ -184,32 +187,57 @@ extension AppStore {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         guard let backup = try? decoder.decode(AppBackup.self, from: data) else { return nil }
+
+        // 本机已有同地址的源时，把备份里的旧源 id 映射过来，否则收藏/历史会找不到源
+        var sourceIDs: [UUID: UUID] = [:]
         var addedSources = 0
-        for source in backup.sources where !sources.contains(where: { $0.apiURL == source.apiURL }) {
-            sources.append(source); addedSources += 1
-        }
-        // 备份里的同 id 条目覆盖本机；原有顺序不变，新增的排在后面
-        var mergedFavorites = favorites
-        for fav in backup.favorites {
-            if let i = mergedFavorites.firstIndex(where: { $0.id == fav.id }) {
-                mergedFavorites[i] = fav
-            } else {
-                mergedFavorites.append(fav)
+        for source in backup.sources where Self.isWebURL(source.apiURL) {
+            if let existing = sources.first(where: { $0.apiURL == source.apiURL }) {
+                sourceIDs[source.id] = existing.id
+            } else if !sources.contains(where: { $0.id == source.id }) {
+                sources.append(source)
+                addedSources += 1
             }
         }
-        favorites = mergedFavorites
-        var mergedHistory = history
-        for item in backup.history {
-            if let i = mergedHistory.firstIndex(where: { $0.id == item.id }) {
-                mergedHistory[i] = item
-            } else {
-                mergedHistory.append(item)
-            }
+        let importedFavorites = backup.favorites.map { favorite -> FavoriteItem in
+            var copy = favorite
+            copy.sourceID = sourceIDs[favorite.sourceID] ?? favorite.sourceID
+            return copy
         }
-        history = Array(mergedHistory.sorted { $0.updatedAt > $1.updatedAt }.prefix(200))
+        // 丢弃非网页地址和数值异常的记录（备份文件可能被改过）
+        let importedHistory = backup.history
+            .filter { Self.isWebURL($0.episodeURL) && (0...10_000_000).contains($0.positionSeconds) }
+            .map { entry -> HistoryItem in
+                var copy = entry
+                copy.sourceID = sourceIDs[entry.sourceID] ?? entry.sourceID
+                return copy
+            }
+
+        favorites = Self.merged(favorites, with: importedFavorites)
+        history = Array(Self.merged(history, with: importedHistory)
+            .sorted { $0.updatedAt > $1.updatedAt }
+            .prefix(200))
         for host in backup.discoveredHosts where !discoveredHosts.contains(host) {
             discoveredHosts.append(host)
         }
-        return "导入完成：新增源 \(addedSources) 个，收藏 \(backup.favorites.count) 条，历史 \(backup.history.count) 条"
+        return "导入完成：新增源 \(addedSources) 个，收藏 \(importedFavorites.count) 条，历史 \(importedHistory.count) 条"
+    }
+
+    private static func isWebURL(_ string: String) -> Bool {
+        let scheme = URL(string: string)?.scheme?.lowercased()
+        return scheme == "http" || scheme == "https"
+    }
+
+    /// 同 id 覆盖、原顺序不变，新条目排在后面
+    private static func merged<T: Identifiable>(_ local: [T], with incoming: [T]) -> [T] {
+        var result = local
+        for item in incoming {
+            if let index = result.firstIndex(where: { $0.id == item.id }) {
+                result[index] = item
+            } else {
+                result.append(item)
+            }
+        }
+        return result
     }
 }

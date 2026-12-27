@@ -36,7 +36,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         switch self {
         case .preview: return "预览 玻璃 透明"
         case .preset: return "预设 一键 森绿 云雾 樱 晚霞 森夜 极简 影院"
-        case .appearance: return "外观 主题色 背景 远山 底栏 滑块 液态玻璃 深色 浅色 模糊 圆角"
+        case .appearance: return "外观 主题色 背景 远山 液态玻璃 深色 浅色 模糊 圆角"
         case .layout: return "布局 海报 列数 间距 边距 比例 角标 备注 副标题 字体"
         case .homeSearch: return "首页 搜索 分类 排序 聚合 去重 超时"
         case .quality: return "清晰度 画质 2160 1080 720 省流 码率"
@@ -65,9 +65,7 @@ struct SettingsView: View {
             }
         }
         .navigationTitle(section.title)
-        .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
-        .toolbarBackground(.visible, for: .navigationBar)
-        .navigationBarTitleDisplayMode(.inline)
+        .glassNavigationBar()
         .confirmationDialog("确定恢复全部默认设置吗？", isPresented: $showResetConfirm,
                             titleVisibility: .visible) {
             Button("恢复默认", role: .destructive) {
@@ -195,15 +193,6 @@ struct SettingsView: View {
                       value: $settings.cornerRadius, range: 8...36, step: 1)
             toggleRow(title: "玻璃交互反馈", subtitle: "iOS 26 上按压时玻璃形变",
                       isOn: $settings.glassInteractive)
-            sliderRow(title: "悬浮底栏不透明度", valueText: "\(Int(settings.tabBarOpacity * 100))%",
-                      value: $settings.tabBarOpacity, range: 0.3...1, step: 0.01)
-            toggleRow(title: "底栏显示文字", subtitle: "关掉只显示图标",
-                      isOn: $settings.tabBarLabels)
-            rowLabel("底部滑块样式（旧版保留，原生底栏下不生效）")
-            GlassSegmented(
-                options: TabSliderStyle.allCases.map { (value: $0, label: $0.label) },
-                selection: $settings.tabSliderStyle
-            )
         }
     }
 
@@ -231,8 +220,6 @@ struct SettingsView: View {
                       value: $settings.gridSpacing, range: 4...24, step: 1)
             sliderRow(title: "页面边距", valueText: "\(Int(settings.pagePadding))",
                       value: $settings.pagePadding, range: 8...28, step: 1)
-            sliderRow(title: "卡片内边距", valueText: "\(Int(settings.cardPadding))",
-                      value: $settings.cardPadding, range: 4...18, step: 1)
             toggleRow(title: "显示资源来源信息", subtitle: "海报角标、收藏与详情页显示源名称",
                       isOn: $settings.showSourceBadge)
             toggleRow(title: "显示更新备注", subtitle: "海报右下角如「更新至第44集」",
@@ -367,7 +354,7 @@ struct SettingsView: View {
             HStack(spacing: 12) {
                 Button("复制设置备份") {
                     SecureClipboard.copy(settings.exportJSON())
-                    backupMessage = "已复制到剪贴板，粘贴保存即可。"
+                    backupMessage = "已复制到剪贴板（仅本机，60 秒后自动清除），请尽快粘贴保存。"
                 }
                 .buttonStyle(GlassButtonStyle())
                 Button("从剪贴板导入") {
@@ -441,259 +428,6 @@ struct SettingsView: View {
     }
 }
 
-// MARK: - 我的
-
-struct MineView: View {
-    @EnvironmentObject private var store: AppStore
-    @EnvironmentObject private var settings: SettingsStore
-
-    var body: some View {
-        ZStack {
-            NatureBackground()
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    statsCard
-                    // 整体大框式：全部入口在一个大玻璃卡内，Divider 分隔
-                    VStack(spacing: 0) {
-                        NavigationLink {
-                            GuideView()
-                        } label: {
-                            menuRow(icon: "book.fill", title: "使用说明")
-                        }
-                        .buttonStyle(.plain)
-                        Divider().padding(.leading, 70)
-                        NavigationLink {
-                            SourcesView()
-                        } label: {
-                            menuRow(icon: "antenna.radiowaves.left.and.right", title: "源管理")
-                        }
-                        .buttonStyle(.plain)
-                        Divider().padding(.leading, 70)
-                        NavigationLink {
-                            SettingsHubView()
-                        } label: {
-                            menuRow(icon: "gearshape.fill", title: "设置")
-                        }
-                        .buttonStyle(.plain)
-                        Divider().padding(.leading, 70)
-                        NavigationLink {
-                            VersionDetailView()
-                        } label: {
-                            menuRow(icon: "arrow.triangle.2.circlepath", title: "检查更新")
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    .padding(.vertical, 4)
-                    .glassCard()
-
-                    Text("LibreTV Glass · 本地收藏与历史只保存在你的手机上。本 App 不内置任何影视源，请只添加你有权使用的接口。")
-                        .font(.system(size: 12 * settings.fontScale))
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 4)
-                }
-                .padding(CGFloat(settings.pagePadding))
-                .padding(.bottom, 24)
-            }
-        }
-        .navigationTitle("我的")
-        .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
-        .toolbarBackground(.visible, for: .navigationBar)
-        .navigationBarTitleDisplayMode(.inline)
-    }
-
-    private var statsCard: some View {
-        HStack(spacing: 0) {
-            statItem(value: "\(store.sources.count)", label: "影视源")
-            statItem(value: "\(store.favorites.count)", label: "收藏")
-            statItem(value: "\(store.history.count)", label: "看过")
-        }
-        .padding(.vertical, 18)
-        .glassCard()
-    }
-
-    private func statItem(value: String, label: String) -> some View {
-        VStack(spacing: 4) {
-            Text(value)
-                .font(.system(size: 24 * settings.fontScale, weight: .bold, design: .rounded))
-                .foregroundStyle(settings.accent)
-            Text(label)
-                .font(.system(size: 12.5 * settings.fontScale))
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity)
-    }
-
-    private func menuRow(icon: String, title: String) -> some View {
-        HStack(spacing: 14) {
-            Image(systemName: icon)
-                .font(.system(size: 19))
-                .foregroundStyle(.white)
-                .frame(width: 42, height: 42)
-                .background(
-                    RoundedRectangle(cornerRadius: 13, style: .continuous)
-                        .fill(LinearGradient(colors: [settings.accent.opacity(0.75), settings.accent],
-                                             startPoint: .topLeading, endPoint: .bottomTrailing))
-                )
-            Text(title)
-                .font(.system(size: 16 * settings.fontScale, weight: .semibold))
-                .foregroundStyle(.primary)
-            Spacer()
-            Image(systemName: "chevron.right")
-                .foregroundStyle(.secondary)
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .contentShape(Rectangle())
-    }
-}
-
-// MARK: - 版本详情与检查更新
-
-struct VersionDetailView: View {
-    @EnvironmentObject private var settings: SettingsStore
-    @Environment(\.openURL) private var openURL
-    @State private var checkingUpdate = false
-    @State private var updateMessage: String? = nil
-    @State private var hasNewer = false
-
-    private var currentVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
-    }
-    private var buildNumber: String {
-        Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "0"
-    }
-
-    /// 本版特点（与 CHANGELOG 当前版本小节同步维护）
-    private let features: [String] = [
-        "备份加密升级 PBKDF2，旧备份仍可导入；设置导入白名单化",
-        "修复退出播放页后换源续播后台出声、切分类旧内容混入",
-        "历史续播拿完整剧集列表，可选集连播换线",
-        "直达链接收藏可直接播放；网络页端口显示修复",
-    ]
-
-    var body: some View {
-        ZStack {
-            NatureBackground()
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    VStack(spacing: 8) {
-                        Image(systemName: "tv.fill")
-                            .font(.system(size: 40))
-                            .foregroundStyle(settings.accent)
-                        Text("LibreTV Glass")
-                            .font(.system(size: 20 * settings.fontScale, weight: .bold))
-                        Text("当前版本 v\(currentVersion)（构建 \(buildNumber)）")
-                            .font(.system(size: 14 * settings.fontScale))
-                            .foregroundStyle(.secondary)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 22)
-                    .glassCard()
-
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text("本版特点")
-                            .font(.system(size: 16 * settings.fontScale, weight: .bold))
-                            .padding(.horizontal, 18)
-                            .padding(.top, 16)
-                            .padding(.bottom, 8)
-                        ForEach(Array(features.enumerated()), id: \.offset) { index, feature in
-                            HStack(alignment: .top, spacing: 10) {
-                                Image(systemName: "checkmark.circle.fill")
-                                    .foregroundStyle(settings.accent)
-                                    .font(.system(size: 14))
-                                    .padding(.top, 2)
-                                Text(feature)
-                                    .font(.system(size: 14 * settings.fontScale))
-                                    .foregroundStyle(.primary.opacity(0.88))
-                                    .lineSpacing(3)
-                                Spacer(minLength: 0)
-                            }
-                            .padding(.horizontal, 18)
-                            .padding(.vertical, 10)
-                            if index < features.count - 1 {
-                                Divider().padding(.leading, 46)
-                            }
-                        }
-                        Spacer(minLength: 8)
-                    }
-                    .padding(.bottom, 8)
-                    .glassCard()
-
-                    if let updateMessage {
-                        Text(updateMessage)
-                            .font(.system(size: 13.5 * settings.fontScale))
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, alignment: .center)
-                    }
-                    Button {
-                        Task { await checkForUpdate() }
-                    } label: {
-                        if checkingUpdate {
-                            HStack(spacing: 8) { ProgressView(); Text("正在检查…") }
-                                .frame(maxWidth: .infinity)
-                        } else {
-                            Text("检查更新").frame(maxWidth: .infinity)
-                        }
-                    }
-                    .buttonStyle(GlassButtonStyle(prominent: true))
-                    .disabled(checkingUpdate)
-                    if hasNewer {
-                        Button("打开发布页下载新版") {
-                            if let url = URL(string: "https://github.com/anz911431-lgtm/Libretv-glass-ios/releases/latest") {
-                                openURL(url)
-                            }
-                        }
-                        .buttonStyle(GlassButtonStyle())
-                        .frame(maxWidth: .infinity)
-                    }
-                }
-                .padding(CGFloat(settings.pagePadding))
-                .padding(.bottom, 24)
-            }
-        }
-        .navigationTitle("检查更新")
-        .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
-        .toolbarBackground(.visible, for: .navigationBar)
-        .navigationBarTitleDisplayMode(.inline)
-    }
-
-    private func checkForUpdate() async {
-        checkingUpdate = true
-        defer { checkingUpdate = false }
-        guard let url = URL(string: "https://api.github.com/repos/anz911431-lgtm/Libretv-glass-ios/releases/latest") else { return }
-        var request = URLRequest(url: url)
-        request.setValue("LibreTVGlass", forHTTPHeaderField: "User-Agent")
-        request.timeoutInterval = 12
-        do {
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse, http.statusCode == 200,
-                  let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let tag = json["tag_name"] as? String else {
-                updateMessage = "暂时查不到新版（仓库需公开且已发布 Release）"
-                return
-            }
-            let latest = tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
-            hasNewer = Self.isNewer(latest, than: currentVersion)
-            updateMessage = hasNewer
-                ? "发现新版 v\(latest)，当前 v\(currentVersion)，下载后覆盖安装即可，数据保留。"
-                : "已是最新版 v\(currentVersion)"
-        } catch {
-            updateMessage = "检查失败：\(error.localizedDescription)"
-        }
-    }
-
-    private static func isNewer(_ a: String, than b: String) -> Bool {
-        let pa = a.split(separator: ".").map { Int($0) ?? 0 }
-        let pb = b.split(separator: ".").map { Int($0) ?? 0 }
-        for i in 0..<max(pa.count, pb.count) {
-            let x = i < pa.count ? pa[i] : 0
-            let y = i < pb.count ? pb[i] : 0
-            if x != y { return x > y }
-        }
-        return false
-    }
-}
-
 // MARK: - 设置（父选项：参数总类子选项 + 网络，各自进入新页面）
 
 struct SettingsHubView: View {
@@ -723,7 +457,7 @@ struct SettingsHubView: View {
                             NavigationLink {
                                 SettingsView(section: section)
                             } label: {
-                                hubRow(icon: section.icon, title: section.title)
+                                MenuRow(icon: section.icon, title: section.title)
                             }
                             .buttonStyle(.plain)
                             if index < visibleSections.count - 1 || showNetwork {
@@ -734,7 +468,7 @@ struct SettingsHubView: View {
                             NavigationLink {
                                 NetworkRulesView()
                             } label: {
-                                hubRow(icon: "shield.lefthalf.filled", title: "网络")
+                                MenuRow(icon: "shield.lefthalf.filled", title: "网络")
                             }
                             .buttonStyle(.plain)
                         }
@@ -754,9 +488,7 @@ struct SettingsHubView: View {
             }
         }
         .navigationTitle("设置")
-        .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
-        .toolbarBackground(.visible, for: .navigationBar)
-        .navigationBarTitleDisplayMode(.inline)
+        .glassNavigationBar()
     }
 
     private var searchBar: some View {
@@ -774,28 +506,5 @@ struct SettingsHubView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
         .glassCard(interactive: true)
-    }
-
-    private func hubRow(icon: String, title: String) -> some View {
-        HStack(spacing: 14) {
-            Image(systemName: icon)
-                .font(.system(size: 19))
-                .foregroundStyle(.white)
-                .frame(width: 42, height: 42)
-                .background(
-                    RoundedRectangle(cornerRadius: 13, style: .continuous)
-                        .fill(LinearGradient(colors: [settings.accent.opacity(0.75), settings.accent],
-                                             startPoint: .topLeading, endPoint: .bottomTrailing))
-                )
-            Text(title)
-                .font(.system(size: 16 * settings.fontScale, weight: .semibold))
-                .foregroundStyle(.primary)
-            Spacer()
-            Image(systemName: "chevron.right")
-                .foregroundStyle(.secondary)
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .contentShape(Rectangle())
     }
 }

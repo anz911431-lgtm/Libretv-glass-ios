@@ -66,7 +66,6 @@ struct PlayerView: View {
     @State private var timeObserver: Any? = nil
     @State private var loadError: String? = nil
     @State private var variants: [StreamVariant] = []
-    @State private var activeVariantURL: String? = nil
     @State private var actualSize: CGSize = .zero
     @State private var isPlaying = false
     @State private var longPressing = false
@@ -91,10 +90,6 @@ struct PlayerView: View {
     @State private var crossSourceCandidates: [VideoItem] = []
     @State private var crossSourceSearching = false
     @State private var crossSourceMessage: String? = nil
-    // 换源搜索/续播任务句柄：退出播放页时必须取消，
-    // 否则详情拉回来后会在后台 startPlayback 出声
-    @State private var crossSourceSearchTask: Task<Void, Never>? = nil
-    @State private var crossSourceSwitchTask: Task<Void, Never>? = nil
     @State private var playlistProbeGeneration = 0
     @State private var isFullscreen = false
     @State private var stallTask: Task<Void, Never>? = nil
@@ -131,14 +126,7 @@ struct PlayerView: View {
                             VStack(spacing: 0) {
                                 Spacer(minLength: 0)
                                 ZStack {
-                                    PlayerLayerView(player: player,
-                                                    fillMode: settings.fillMode,
-                                                    scale: settings.videoScale,
-                                                    offsetX: settings.videoOffsetX,
-                                                    offsetY: settings.videoOffsetY)
-                                        .brightness(settings.videoBrightness)
-                                        .contrast(settings.videoContrast)
-                                        .saturation(settings.videoSaturation)
+                                    videoSurface(player)
                                     if isBuffering {
                                         ProgressView().tint(.white).scaleEffect(1.4)
                                             .allowsHitTesting(false)
@@ -153,14 +141,7 @@ struct PlayerView: View {
                                 Spacer(minLength: 0)
                             }
                         } else {
-                            PlayerLayerView(player: player,
-                                            fillMode: settings.fillMode,
-                                            scale: settings.videoScale,
-                                            offsetX: settings.videoOffsetX,
-                                            offsetY: settings.videoOffsetY)
-                                .brightness(settings.videoBrightness)
-                                .contrast(settings.videoContrast)
-                                .saturation(settings.videoSaturation)
+                            videoSurface(player)
                                 .ignoresSafeArea()
                             if isBuffering {
                                 ProgressView().tint(.white).scaleEffect(1.4)
@@ -204,6 +185,7 @@ struct PlayerView: View {
         .onDisappear {
             playlistProbeGeneration += 1
             teardown(saveProgress: true)
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
             // 滑动调过的屏幕亮度在退出播放时恢复原值
             if let originalBrightness {
                 UIScreen.main.brightness = originalBrightness
@@ -218,15 +200,7 @@ struct PlayerView: View {
         return ZStack {
             Color.black
             if let player {
-                PlayerLayerView(player: player,
-                                fillMode: settings.fillMode,
-                                scale: settings.videoScale,
-                                offsetX: settings.videoOffsetX,
-                                offsetY: settings.videoOffsetY)
-                    // 明暗/对比/饱和：SwiftUI 滤镜作用于图层宿主视图
-                    .brightness(settings.videoBrightness)
-                    .contrast(settings.videoContrast)
-                    .saturation(settings.videoSaturation)
+                videoSurface(player)
                 if isBuffering {
                     VStack(spacing: 10) {
                         ProgressView().tint(.white)
@@ -285,6 +259,18 @@ struct PlayerView: View {
         .clipped()
     }
 
+    /// 画面图层；明暗/对比/饱和用 SwiftUI 滤镜作用于图层宿主视图
+    private func videoSurface(_ player: AVPlayer) -> some View {
+        PlayerLayerView(player: player,
+                        fillMode: settings.fillMode,
+                        scale: settings.videoScale,
+                        offsetX: settings.videoOffsetX,
+                        offsetY: settings.videoOffsetY)
+            .brightness(settings.videoBrightness)
+            .contrast(settings.videoContrast)
+            .saturation(settings.videoSaturation)
+    }
+
     private func playerOverlay(_ player: AVPlayer, fullscreen: Bool) -> some View {
         PlayerOverlay(player: player,
                       isPlaying: isPlaying,
@@ -326,24 +312,16 @@ struct PlayerView: View {
         setLandscape(isFullscreen)
     }
 
-    /// iOS 无公开 API 直接读取「屏幕自动锁定」开关，只能推断：
-    /// 请求横屏后界面仍是竖屏（或设备已横置但界面竖屏），
-    /// 即判定竖屏锁定，改用中间影片 + 上下黑边的 letterbox 全屏。
+    /// iOS 无公开 API 读取「屏幕自动锁定」开关，只能推断：
+    /// 请求横屏后界面仍是竖屏，即改用中间影片 + 上下黑边的 letterbox 全屏。
     private func detectPortraitLock() {
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 650_000_000)
             guard isFullscreen else { return }
             let scene = UIApplication.shared.connectedScenes
                 .first(where: { $0.activationState == .foregroundActive }) as? UIWindowScene
-            let interfacePortrait = scene?.interfaceOrientation.isPortrait ?? true
-            let deviceLandscape = UIDevice.current.orientation.isLandscape
-            if interfacePortrait {
-                withAnimation(.spring(response: 0.45, dampingFraction: 0.88)) {
-                    portraitLockedFullscreen = true
-                }
-                _ = deviceLandscape   // 设备横置而界面竖屏是锁定的强信号，结论相同
-            } else {
-                portraitLockedFullscreen = false
+            withAnimation(.spring(response: 0.45, dampingFraction: 0.88)) {
+                portraitLockedFullscreen = scene?.interfaceOrientation.isPortrait ?? true
             }
         }
     }
@@ -757,7 +735,6 @@ struct PlayerView: View {
         qualityNote = nil
         switchNote = nil
         variants = []
-        activeVariantURL = nil
         triedLineNames = []
         triedHTTPSUpgrade = false
         preservedPosition = resumePosition
@@ -772,7 +749,6 @@ struct PlayerView: View {
     private func attemptCurrentLine(seekTo: Double? = nil) {
         loadError = nil
         variants = []
-        activeVariantURL = nil
         guard let episode = context.episode,
               URL(string: episode.url) != nil else {
             loadError = "播放地址无效"
@@ -819,7 +795,7 @@ struct PlayerView: View {
         watchdogTask?.cancel()
         watchdogTask = nil
         let position = player?.currentTime().seconds ?? 0
-        if position.isFinite, position > preservedPosition {
+        if position.isFinite, position > 1 {
             preservedPosition = position
         }
         // 失败先诊断：后台提取这部片全部域名进直连清单（面板稍后复用同一结果）
@@ -926,8 +902,7 @@ struct PlayerView: View {
         }
         crossSourceSearching = true
         let timeout = settings.searchTimeout
-        crossSourceSearchTask?.cancel()
-        crossSourceSearchTask = Task {
+        Task {
             let client = CMSClient(timeout: timeout)
             let outcomes = await withTaskGroup(of: [VideoItem].self) { group in
                 for source in sources {
@@ -942,8 +917,6 @@ struct PlayerView: View {
                 return collected
             }
             await MainActor.run {
-                // 已退出播放页/已取消：旧结果不再上屏
-                guard !Task.isCancelled else { return }
                 crossSourceSearching = false
                 var seen = Set<String>()
                 var merged: [VideoItem] = []
@@ -969,10 +942,8 @@ struct PlayerView: View {
     /// 换源续播：补详情后选第一条可播线路的同集，保留进度
     private func switchToCrossSource(_ candidate: VideoItem) {
         let position = preservedPosition
-        let episodeIndex = context.episodeIndex
-        let episodeName = context.episode?.name
-        crossSourceSwitchTask?.cancel()
-        crossSourceSwitchTask = Task {
+        let generation = playlistProbeGeneration
+        Task {
             var item = candidate
             if item.lines.isEmpty, let source = store.source(by: item.sourceID),
                let detailed = try? await CMSClient(timeout: settings.requestTimeout)
@@ -980,21 +951,16 @@ struct PlayerView: View {
                 item = detailed
             }
             await MainActor.run {
-                // 已退出播放页/已取消：绝不在后台起播出声
-                guard !Task.isCancelled else { return }
+                // 等待期间已退出或换集则放弃，否则会在后台新建播放器（有声无画面）
+                guard generation == playlistProbeGeneration else { return }
                 guard let line = item.lines.first(where: {
                     !$0.episodes.isEmpty && !PlaybackURLClassifier.isWebPageLine($0)
                 }) else {
                     crossSourceMessage = "「\(item.sourceName)」这部片只有网页播放页线路，播不了，换一个试试。"
                     return
                 }
-                var index = max(0, min(episodeIndex, line.episodes.count - 1))
-                if !line.episodes.indices.contains(episodeIndex),
-                   let episodeName,
-                   let byName = line.episodes.firstIndex(where: { $0.name == episodeName }) {
-                    index = byName
-                }
-                context = PlayContext(item: item, line: line, episodeIndex: index)
+                context = PlayContext(item: item, line: line,
+                                      episodeIndex: matchingEpisodeIndex(in: line))
                 startPlayback(resumePosition: position)
                 switchNote = "已换源到「\(item.sourceName)」同集续播（进度保留）。"
             }
@@ -1026,7 +992,6 @@ struct PlayerView: View {
         let newPlayer = AVPlayer(playerItem: item)
         newPlayer.allowsExternalPlayback = true
         player = newPlayer
-        activeVariantURL = urlString
         currentAttemptURL = urlString
         failureHandledForAttempt = false
         loadError = nil
@@ -1170,7 +1135,7 @@ struct PlayerView: View {
         }
         let chosen = pickVariant()
         qualityNote = "源站 \(variants.count) 档（\(variants.map { $0.label }.joined(separator: "/"))），当前选 \(chosen.label)。"
-        guard chosen.url != activeVariantURL else { return }
+        guard chosen.url != currentAttemptURL else { return }
         let position = player.currentTime().seconds
         teardown(saveProgress: false)
         beginPlaying(urlString: chosen.url, resume: false,
@@ -1207,12 +1172,6 @@ struct PlayerView: View {
             player.rate = Float(rate)
             isPlaying = true
         }
-    }
-
-    private func seek(by delta: Double) {
-        guard let player else { return }
-        let target = max(player.currentTime().seconds + delta, 0)
-        player.seek(to: CMTime(seconds: target, preferredTimescale: 600))
     }
 
     private func playNext() {
@@ -1262,103 +1221,8 @@ struct PlayerView: View {
         watchdogTask = nil
         stallTask?.cancel()
         stallTask = nil
-        crossSourceSearchTask?.cancel()
-        crossSourceSearchTask = nil
-        crossSourceSwitchTask?.cancel()
-        crossSourceSwitchTask = nil
-        crossSourceSearching = false
         player?.pause()
         player = nil
         isPlaying = false
-    }
-}
-
-/// 直达链接播放（万能播放器入口）：从粘贴的整段文字里提取网址，
-/// 识别系统播放器可播格式后带浏览器 UA/Referer 播放（PlayerView 内已处理）；
-/// mkv/avi/flv 等 AVPlayer 不支持的格式如实提示，不假装能播。
-struct DirectPlayView: View {
-    @EnvironmentObject private var settings: SettingsStore
-    @State private var urlText = ""
-    @State private var context: PlayContext? = nil
-    @State private var errorText: String? = nil
-
-    /// AVPlayer 可直接播放的格式
-    private static let playableFormats: Set<String> = ["m3u8", "mp4", "mov", "m4v", "mp3", "aac", "wav"]
-    /// 常见但 AVPlayer 不支持的格式
-    private static let unsupportedFormats: Set<String> = [
-        "mkv", "avi", "flv", "wmv", "rmvb", "rm", "webm", "mpg", "mpeg", "3gp", "ts", "m2ts", "vob", "asf", "f4v",
-    ]
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            SectionTitle(text: "直达链接播放")
-            Text("粘贴视频链接直接播放，整段分享文字也能自动提取网址。支持 m3u8 / mp4 / mov / m4v 等系统可播格式；mkv / avi / flv 等格式系统播放器不支持，会明确提示。")
-                .font(.system(size: 13 * settings.fontScale))
-                .foregroundStyle(.secondary)
-            TextField("https://…/index.m3u8", text: $urlText, axis: .vertical)
-                .lineLimit(1...3)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .keyboardType(.URL)
-                .submitLabel(.go)
-                .onSubmit { dismissKeyboard(); play() }
-                .padding(12)
-                .background(.ultraThinMaterial,
-                            in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            if let errorText {
-                Text(errorText)
-                    .font(.system(size: 13))
-                    .foregroundStyle(.red)
-            }
-            Button("立即播放") { play() }
-                .buttonStyle(GlassButtonStyle(prominent: true))
-        }
-        .padding(18)
-        .glassCard()
-        .fullScreenCover(item: $context) { ctx in
-            PlayerView(context: ctx)
-        }
-    }
-
-    /// 从粘贴文本中提取第一个 http/https 网址（容忍前后带标题、空格与标点）
-    private static func extractURL(from text: String) -> URL? {
-        let pattern = #"https?://[^\s<>"'，。；：、）】》]+"#
-        guard let range = text.range(of: pattern, options: .regularExpression) else { return nil }
-        var raw = String(text[range])
-        while let last = raw.last, ".,;:!?)]}\u{3002}".contains(last) {
-            raw.removeLast()
-        }
-        return URL(string: raw)
-    }
-
-    private func play() {
-        dismissKeyboard()
-        guard let url = Self.extractURL(from: urlText) else {
-            errorText = "没找到有效的 http/https 链接，请粘贴完整的视频网址。"
-            return
-        }
-        let ext = url.pathExtension.lowercased()
-        let looksLikeHLS = url.absoluteString.lowercased().contains(".m3u8")
-        if Self.unsupportedFormats.contains(ext) {
-            errorText = "「.\(ext)」格式系统播放器不支持，无法直接播放；请换 m3u8 / mp4 / mov / m4v 链接。"
-            return
-        }
-        guard Self.playableFormats.contains(ext) || looksLikeHLS else {
-            errorText = ext.isEmpty
-                ? "无法识别这个链接的视频格式（网址里没有扩展名），请确认是 m3u8 / mp4 / mov / m4v 直链。"
-                : "无法识别「.\(ext)」格式，请确认是 m3u8 / mp4 / mov / m4v 直链。"
-            return
-        }
-        errorText = nil
-        let link = url.absoluteString
-        let title = url.deletingPathExtension().lastPathComponent
-        let item = VideoItem(
-            sourceID: UUID(), sourceName: "直达链接", vodID: link,
-            name: title.isEmpty ? "直达播放" : title,
-            posterURL: "", remarks: "", year: "", area: "",
-            typeName: "", actor: "", director: "", content: "",
-            lines: [PlayLine(name: "直达", episodes: [Episode(name: "播放", url: link)])]
-        )
-        context = PlayContext(item: item, line: item.lines[0], episodeIndex: 0)
     }
 }

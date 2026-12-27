@@ -1,5 +1,13 @@
 import SwiftUI
 
+extension Sequence {
+    /// 按键去重，保留首次出现的顺序
+    func uniqued<Key: Hashable>(by key: (Element) -> Key) -> [Element] {
+        var seen = Set<Key>()
+        return filter { seen.insert(key($0)).inserted }
+    }
+}
+
 // MARK: - 首页固定分类
 
 /// 首页固定分类：与源站分类按名称关键词匹配；
@@ -35,7 +43,7 @@ struct HomeView: View {
     @EnvironmentObject private var settings: SettingsStore
 
     @State private var items: [VideoItem] = []
-    @State private var categoriesBySource: [UUID: [CategoryItem]] = [:]
+    @State private var categoriesByAPI: [String: [CategoryItem]] = [:]   // 按接口地址缓存，改地址后自动重拉
     @State private var selectedFixed: String? = nil
     @State private var selectedSubtype: String? = nil
     @Namespace private var chipNamespace
@@ -63,7 +71,7 @@ struct HomeView: View {
                         )
                     } else {
                         if settings.showCategories {
-                            categorySection
+                            categoryBar
                         }
                         if let errorText, items.isEmpty {
                             EmptyStateView(icon: "wifi.exclamationmark",
@@ -195,12 +203,10 @@ struct HomeView: View {
         return weights
     }
 
-    private func homeScore(_ item: VideoItem,
-                           weights: [String: Double],
-                           searchHistory: [String]) -> Double {
+    private func homeScore(_ item: VideoItem, weights: [String: Double]) -> Double {
         var score = weights[item.typeName] ?? 0
         // 历史搜索词命中片名/类型/演员/导演，越近搜的权重越高
-        for (index, word) in searchHistory.enumerated() {
+        for (index, word) in store.searchHistory.enumerated() {
             let fields = [item.name, item.typeName, item.actor, item.director]
             if fields.contains(where: { $0.contains(word) }) {
                 score += 3.0 / Double(index + 1)
@@ -220,12 +226,9 @@ struct HomeView: View {
         guard hasPreference else { return diversified(list) }
         // 先随机洗牌再按分数稳定排序：同分（多为 0 分）顺序随机，
         // 每次刷新不完全一样，保留随机展示感
-        // 权重只预计算一次，避免每部片打分时重算观看历史
-        let weights = typeWeights
-        let searchHistory = store.searchHistory
+        let weights = typeWeights   // 计算属性要排序整份历史，不能逐片重复算
         let scored = list.shuffled()
-            .map { (item: $0, score: homeScore($0, weights: weights,
-                                               searchHistory: searchHistory)) }
+            .map { (item: $0, score: homeScore($0, weights: weights)) }
             .sorted { $0.score > $1.score }
         var remaining = scored.map { $0.item }
         var result: [VideoItem] = []
@@ -273,10 +276,6 @@ struct HomeView: View {
     /// 分类区：点分类胶囊弹出 iOS 原生 Menu，细分竖条排列（与历史页
     /// 名称选项同样的系统菜单效果）；菜单首项「全部」选分类本身，
     /// 选细分后加载，再点已选分类选「全部」即取消细分。
-    private var categorySection: some View {
-        categoryBar
-    }
-
     private var categoryBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
@@ -354,7 +353,6 @@ struct HomeView: View {
             .font(.system(size: 13.5 * settings.fontScale,
                           weight: selected ? .bold : .regular))
             .foregroundStyle(selected ? Color.white : Color.primary.opacity(0.8))
-            .zIndex(1)
             .padding(.horizontal, 15)
             .padding(.vertical, 8)
             .background {
@@ -372,8 +370,9 @@ struct HomeView: View {
 
     /// 按固定分类在某源的分类表里找匹配的源分类 id
     private func matchedCategoryID(for source: MediaSource,
-                                   fixed: FixedCategory) -> String? {
-        let cats = categoriesBySource[source.id] ?? []
+                                   fixed: FixedCategory?) -> String? {
+        guard let fixed else { return nil }
+        let cats = categoriesByAPI[source.apiURL] ?? []
         // 先精确/包含关键词匹配，避开「国产动漫」误配「动漫」大类等情况：
         // 优先名称最短的命中（更接近大类本身）
         let hits = cats.filter { cat in
@@ -382,13 +381,18 @@ struct HomeView: View {
         return hits.sorted { $0.name.count < $1.name.count }.first?.id
     }
 
+    /// 首页聚合：单源超时压到 10 秒、只试 2 轮，坏源不拖住整页
+    private var homeClient: CMSClient {
+        CMSClient(timeout: min(settings.requestTimeout, 10), maxAttempts: 2)
+    }
+
     private func reload() async {
         generation += 1
         let current = generation
         let key = reloadKey
-        guard store.enabledSources.first != nil else {
+        guard !store.enabledSources.isEmpty else {
             items = []
-            categoriesBySource = [:]
+            categoriesByAPI = [:]
             return
         }
         loading = true
@@ -396,45 +400,39 @@ struct HomeView: View {
         page = 1
         canLoadMore = true
         defer { if current == generation { loading = false } }
-        // 首页聚合：并发请求全部启用源，谁先回来谁先上屏，
-        // 单源超时压到 10 秒、只试 2 轮，坏源不再拖住整页（16 个源串行曾要等几分钟）
-        let client = CMSClient(timeout: min(settings.requestTimeout, 10), maxAttempts: 2)
-        let sourcesToLoad = self.sourcesToLoad
-        // 分类在任何 await 之前捕获：期间用户切分类会触发新一轮 reload，
-        // 本轮绝不能读到新分类再把旧请求结果混进新列表
-        let fixed = fixedCategories.first { $0.name == selectedFixed }
-        let subtype = selectedSubtype
+        // 并发请求全部启用源，谁先回来谁先上屏
+        let client = homeClient
+        let sources = sourcesToLoad
         // 选了固定分类时，先并发拉各源分类表做名称匹配（只拉一次并缓存）
         if selectedFixed != nil {
-            let missing = sourcesToLoad.filter { categoriesBySource[$0.id] == nil }
+            let missing = sources.filter { categoriesByAPI[$0.apiURL] == nil }
             if !missing.isEmpty {
-                await withTaskGroup(of: (UUID, [CategoryItem]).self) { group in
+                await withTaskGroup(of: (String, [CategoryItem]).self) { group in
                     for src in missing {
                         group.addTask {
-                            (src.id, (try? await client.categories(source: src)) ?? [])
+                            let categories = (try? await client.categories(source: src)) ?? []
+                            return (src.apiURL, categories)
                         }
                     }
-                    for await (id, cats) in group {
-                        if !cats.isEmpty { categoriesBySource[id] = cats }
+                    for await (api, cats) in group {
+                        if !cats.isEmpty { categoriesByAPI[api] = cats }
                     }
                 }
             }
         }
-        guard current == generation else { return }
-        let matchedIDs: [UUID: String?] = Dictionary(
-            uniqueKeysWithValues: sourcesToLoad.map { src in
-                (src.id, fixed.flatMap { matchedCategoryID(for: src, fixed: $0) })
-            })
-        var perSource: [[VideoItem]] = Array(repeating: [], count: sourcesToLoad.count)
+        let fixed = fixedCategories.first { $0.name == selectedFixed }
+        let subtype = selectedSubtype
+        let matchedIDs = sources.map { matchedCategoryID(for: $0, fixed: fixed) }
+        var perSource: [[VideoItem]] = Array(repeating: [], count: sources.count)
         var firstError: String? = nil
         await withTaskGroup(of: (Int, [VideoItem], String?).self) { group in
-            for (index, src) in sourcesToLoad.enumerated() {
+            for (index, src) in sources.enumerated() {
+                let matchedID = matchedIDs[index]
                 group.addTask {
                     do {
                         let list = try await Self.fetchPage(
                             client: client, source: src, page: 1,
-                            fixed: fixed, subtype: subtype,
-                            matchedID: matchedIDs[src.id] ?? nil)
+                            fixed: fixed, subtype: subtype, matchedID: matchedID)
                         return (index, list, nil)
                     } catch {
                         return (index, [], "\(src.name)：\(error.localizedDescription)")
@@ -446,14 +444,7 @@ struct HomeView: View {
                 perSource[index] = list
                 if firstError == nil { firstError = error }
                 // 增量上屏：按源的原始顺序合并已回来的结果，同名去重
-                var merged: [VideoItem] = []
-                var seen = Set<String>()
-                for part in perSource {
-                    for item in part where !seen.contains(item.name) {
-                        seen.insert(item.name)
-                        merged.append(item)
-                    }
-                }
+                let merged = perSource.flatMap { $0 }.uniqued { $0.name }
                 if !merged.isEmpty { items = sortedItems(merged) }
             }
         }
@@ -474,45 +465,36 @@ struct HomeView: View {
         defer { if current == generation { loading = false } }
         page += 1
         let currentPage = page
-        let client = CMSClient(timeout: min(settings.requestTimeout, 10), maxAttempts: 2)
+        let client = homeClient
         let sources = sourcesToLoad
         let fixed = fixedCategories.first { $0.name == selectedFixed }
         let subtype = selectedSubtype
-        let matchedIDs: [UUID: String?] = Dictionary(
-            uniqueKeysWithValues: sources.map { src in
-                (src.id, fixed.flatMap { matchedCategoryID(for: src, fixed: $0) })
-            })
-        var added = 0
+        let matchedIDs = sources.map { matchedCategoryID(for: $0, fixed: fixed) }
+        var fetched: [VideoItem] = []
         var succeeded = 0
-        var seen = Set(items.map { $0.name })
         await withTaskGroup(of: [VideoItem]?.self) { group in
-            for src in sources {
+            for (index, src) in sources.enumerated() {
+                let matchedID = matchedIDs[index]
                 group.addTask {
-                    (try? await Self.fetchPage(
+                    try? await Self.fetchPage(
                         client: client, source: src, page: currentPage,
-                        fixed: fixed, subtype: subtype,
-                        matchedID: matchedIDs[src.id] ?? nil))
+                        fixed: fixed, subtype: subtype, matchedID: matchedID)
                 }
             }
-            var fresh: [VideoItem] = []
-            for await result in group {
-                guard current == generation, let list = result else { continue }
+            for await list in group {
+                guard let list else { continue }
                 succeeded += 1
-                for item in list where !seen.contains(item.name) {
-                    seen.insert(item.name)
-                    fresh.append(item)
-                    added += 1
-                }
+                fetched.append(contentsOf: list)
             }
-            // 切分类后旧分类的在途分页绝不能追加进新列表
-            guard current == generation else { return }
-            items.append(contentsOf: settings.homeSort == .sourceOrder
-                         ? arrangedForHome(fresh) : fresh)
         }
+        // 加载期间切了分类或下拉刷新：整批丢弃，不能混进新列表
         guard current == generation else { return }
+        var seen = Set(items.map { $0.name })
+        let fresh = fetched.filter { seen.insert($0.name).inserted }
+        items.append(contentsOf: settings.homeSort == .sourceOrder ? arrangedForHome(fresh) : fresh)
         if succeeded == 0 {
             page -= 1
-        } else if added == 0 {
+        } else if fresh.isEmpty {
             canLoadMore = false
         }
     }
@@ -604,9 +586,7 @@ struct SearchView: View {
             .dismissKeyboardOnTap()
         }
         .navigationTitle("搜索")
-        .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
-        .toolbarBackground(.visible, for: .navigationBar)
-        .navigationBarTitleDisplayMode(.inline)
+        .glassNavigationBar()
     }
 
     /// 搜索栏默认占满整行向右延长；聚焦（点击）后搜索按钮自动出现
@@ -693,61 +673,37 @@ struct SearchView: View {
 
         let client = CMSClient(timeout: min(settings.searchTimeout, 12), maxAttempts: 2)
         let sources = store.enabledSources
+        var succeeded: [Int: [VideoItem]] = [:]   // 源下标 → 结果
+        var arrived: [[VideoItem]] = []
         // 并发跨源搜索
-        let outcomes = await withTaskGroup(of: (UUID, [VideoItem], String?).self) { group in
-            for source in sources {
+        await withTaskGroup(of: (Int, [VideoItem]?).self) { group in
+            for (index, source) in sources.enumerated() {
                 group.addTask {
-                    do {
-                        let list = try await client.search(source: source, keyword: trimmed)
-                        return (source.id, list, nil)
-                    } catch {
-                        return (source.id, [], error.localizedDescription)
-                    }
+                    let list = try? await client.search(source: source, keyword: trimmed)
+                    return (index, list)
                 }
             }
-            var collected: [(UUID, [VideoItem], String?)] = []
-            for await outcome in group {
-                collected.append(outcome)
+            for await (index, list) in group {
+                guard let list else { continue }
+                succeeded[index] = list
+                arrived.append(list)
                 // 增量上屏：先回来的源先显示，不等全部源
-                var partial: [VideoItem] = []
-                var partialSeen = Set<String>()
-                for entry in collected {
-                    for item in entry.1 {
-                        let key = item.name + "|" + item.year
-                        if !settings.searchDedupe || !partialSeen.contains(key) {
-                            partialSeen.insert(key)
-                            partial.append(item)
-                        }
-                    }
-                }
+                let partial = merge(arrived)
                 if !partial.isEmpty, generation == searchGeneration { results = partial }
             }
-            return collected
         }
 
         guard generation == searchGeneration else { return }
-        var merged: [VideoItem] = []
-        var seen = Set<String>()
-        var lines: [String] = []
-        // 保持源的原始顺序展示报告
-        for source in sources {
-            guard let outcome = outcomes.first(where: { $0.0 == source.id }) else { continue }
-            if let error = outcome.2 {
-                lines.append("\(source.name) 失败")
-                _ = error
-            } else {
-                lines.append("\(source.name) \(outcome.1.count) 条")
-                for item in outcome.1 {
-                    let key = item.name + "|" + item.year
-                    if !settings.searchDedupe || !seen.contains(key) {
-                        seen.insert(key)
-                        merged.append(item)
-                    }
-                }
-            }
+        // 全部返回后按源的原始顺序排列结果与报告
+        results = merge(sources.indices.compactMap { succeeded[$0] })
+        report = sources.indices.map { index in
+            succeeded[index].map { "\(sources[index].name) \($0.count) 条" } ?? "\(sources[index].name) 失败"
         }
-        results = merged
-        report = lines
+    }
+
+    private func merge(_ lists: [[VideoItem]]) -> [VideoItem] {
+        let all = lists.flatMap { $0 }
+        return settings.searchDedupe ? all.uniqued { $0.name + "|" + $0.year } : all
     }
 }
 

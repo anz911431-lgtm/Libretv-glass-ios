@@ -32,9 +32,7 @@ struct DetailView: View {
             }
         }
         .navigationTitle(item.name)
-        .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
-        .toolbarBackground(.visible, for: .navigationBar)
-        .navigationBarTitleDisplayMode(.inline)
+        .glassNavigationBar()
         .task {
             await refreshDetailIfNeeded()
             selectFirstPlayableLineIfNeeded()
@@ -50,13 +48,7 @@ struct DetailView: View {
         guard let entry = store.history.first(where: {
             $0.sourceID == item.sourceID && $0.vodID == item.vodID
         }) else { return nil }
-        let preferred = item.lines.filter { $0.name == entry.lineName } + item.lines
-        for line in preferred {
-            if let index = line.episodes.firstIndex(where: { $0.url == entry.episodeURL }) {
-                return (line, index)
-            }
-        }
-        return nil
+        return item.locate(lineName: entry.lineName, episodeURL: entry.episodeURL)
     }
 
     private var headerCard: some View {
@@ -226,11 +218,7 @@ struct DetailView: View {
     /// 打开详情时探测播放列表，收集分片/密钥 CDN 域名供小火箭分流规则
     /// （用首个可播集，跳过网页播放页地址）
     private func probeHostsIfNeeded() async {
-        guard settings.probePlaylist,
-              let episode = item.lines
-                  .flatMap({ $0.episodes })
-                  .first(where: { !PlaybackURLClassifier.isWebPage($0.url) })
-        else { return }
+        guard settings.probePlaylist, let episode = item.firstPlayableEpisode else { return }
         let result = await PlaylistProbe.probe(urlString: episode.url)
         store.addDiscoveredHosts(result.hosts)
     }

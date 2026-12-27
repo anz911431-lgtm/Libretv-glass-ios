@@ -83,8 +83,7 @@ struct SourcesView: View {
         .scrollDismissesKeyboard(.interactively)
         .dismissKeyboardOnTap()
         .navigationTitle("源管理")
-        .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
-        .toolbarBackground(.visible, for: .navigationBar)
+        .glassNavigationBar()
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
@@ -133,8 +132,8 @@ struct SourcesView: View {
             SecureField("密码（导入时需要）", text: $exportPassword)
             Button("取消", role: .cancel) {}
             Button("导出") {
-                if exportPassword.isEmpty {
-                    backupMessage = "密码不能为空"
+                if exportPassword.count < 6 {
+                    backupMessage = "密码至少 6 位"
                 } else {
                     exportFileURL = makeExportFile(password: exportPassword)
                     if exportFileURL == nil { backupMessage = "导出失败" }
@@ -181,8 +180,12 @@ struct SourcesView: View {
               let data = BackupCrypto.encrypt(plain, password: password) else { return nil }
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("LibreTVGlass-backup.json")
-        try? data.write(to: url, options: [.completeFileProtection])
-        return url
+        do {
+            try data.write(to: url, options: [.completeFileProtection])
+            return url
+        } catch {
+            return nil
+        }
     }
 
     private func sourceRow(_ source: MediaSource) -> some View {
@@ -262,7 +265,8 @@ struct SourcesView: View {
         testingID = source.id
         defer { testingID = nil }
         let result = await CMSClient().test(source: source)
-        var updated = source
+        // 测活要等几秒，期间可能被编辑、停用或删除，以最新数据为准
+        guard var updated = store.source(by: source.id), updated.apiURL == source.apiURL else { return }
         updated.lastCheckedAt = Date()
         updated.lastCheckOK = result.ok
         updated.lastCheckMessage = result.message
@@ -325,9 +329,7 @@ struct SourceEditView: View {
                 }
             }
             .navigationTitle(source == nil ? "添加源" : "编辑源")
-        .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
-        .toolbarBackground(.visible, for: .navigationBar)
-            .navigationBarTitleDisplayMode(.inline)
+            .glassNavigationBar()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消") { dismiss() }
@@ -344,8 +346,8 @@ struct SourceEditView: View {
     }
 
     private var isValid: Bool {
-        let trimmedName = name.trimmingCharacters(in: .whitespaces)
-        let trimmedURL = apiURL.trimmingCharacters(in: .whitespaces)
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedURL = apiURL.trimmingCharacters(in: .whitespacesAndNewlines)
         return !trimmedName.isEmpty
             && (trimmedURL.hasPrefix("http://") || trimmedURL.hasPrefix("https://"))
             && URL(string: trimmedURL) != nil
@@ -370,19 +372,25 @@ struct SourceEditView: View {
         testing = true
         testMessage = nil
         defer { testing = false }
-        let probe = MediaSource(name: name, apiURL: apiURL.trimmingCharacters(in: .whitespaces))
+        let probe = MediaSource(name: name, apiURL: apiURL.trimmingCharacters(in: .whitespacesAndNewlines))
         let result = await CMSClient().test(source: probe)
         testOK = result.ok
         testMessage = result.message
     }
 
     private func save() {
-        let trimmedName = name.trimmingCharacters(in: .whitespaces)
-        var trimmedURL = apiURL.trimmingCharacters(in: .whitespaces)
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        var trimmedURL = apiURL.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmedURL.hasSuffix("/") && !trimmedURL.contains("?") {
             trimmedURL += "/"
         }
         if var existing = source {
+            if existing.apiURL != trimmedURL {
+                // 地址变了，旧的测活结果不再有效
+                existing.lastCheckedAt = nil
+                existing.lastCheckOK = nil
+                existing.lastCheckMessage = nil
+            }
             existing.name = trimmedName
             existing.apiURL = trimmedURL
             store.updateSource(existing)

@@ -58,6 +58,78 @@ struct LibraryArrangeBar: View {
     }
 }
 
+// MARK: - 收藏 / 历史共用的条目样式
+
+/// 列表行：海报 + 标题 + 自定义说明 + 右侧附件
+struct LibraryRow<Detail: View, Accessory: View>: View {
+    @EnvironmentObject private var settings: SettingsStore
+    var title: String
+    var posterURL: String
+    @ViewBuilder var detail: Detail
+    @ViewBuilder var accessory: Accessory
+
+    var body: some View {
+        HStack(spacing: 12) {
+            PosterImage(urlString: posterURL, cornerRadius: 10)
+                .frame(width: 54)
+            VStack(alignment: .leading, spacing: 5) {
+                Text(title)
+                    .font(.system(size: 15.5 * settings.fontScale, weight: .semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(2)
+                detail
+            }
+            Spacer()
+            accessory
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .contentShape(Rectangle())
+    }
+}
+
+/// 网格卡片：海报（可叠进度条）+ 标题 + 说明
+struct LibraryGridCard: View {
+    @EnvironmentObject private var settings: SettingsStore
+    var title: String
+    var posterURL: String
+    var caption: String
+    var progress: Double = 0
+
+    var body: some View {
+        let centered = title.count <= 8
+        VStack(alignment: .leading, spacing: 0) {
+            ZStack(alignment: .bottomLeading) {
+                PosterImage(urlString: posterURL, cornerRadius: 0)
+                if progress > 0 {
+                    ProgressView(value: progress)
+                        .tint(settings.accent)
+                        .padding(.horizontal, 8)
+                        .padding(.bottom, 6)
+                }
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.system(size: 13.5 * settings.fontScale, weight: .semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(2)
+                    .multilineTextAlignment(centered ? .center : .leading)
+                    .frame(maxWidth: .infinity, alignment: centered ? .center : .leading)
+                if !caption.isEmpty {
+                    Text(caption)
+                        .font(.system(size: 11 * settings.fontScale))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+            .padding(.horizontal, 9)
+            .padding(.vertical, 8)
+        }
+        .glassCard(interactive: true)
+        .clipShape(RoundedRectangle(cornerRadius: settings.radius, style: .continuous))
+    }
+}
+
 // MARK: - 收藏
 
 struct FavoritesView: View {
@@ -66,7 +138,6 @@ struct FavoritesView: View {
     @State private var loadingItemID: String? = nil
     @State private var errorText: String? = nil
     @State private var detailItem: VideoItem? = nil
-    @State private var playContext: PlayContext? = nil
 
     private var sortedFavorites: [FavoriteItem] {
         switch settings.favoritesSort {
@@ -104,14 +175,9 @@ struct FavoritesView: View {
             }
         }
         .navigationTitle("收藏")
-        .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
-        .toolbarBackground(.visible, for: .navigationBar)
-        .navigationBarTitleDisplayMode(.inline)
+        .glassNavigationBar()
         .navigationDestination(item: $detailItem) { item in
             DetailView(item: item)
-        }
-        .fullScreenCover(item: $playContext) { ctx in
-            PlayerView(context: ctx)
         }
     }
 
@@ -125,23 +191,15 @@ struct FavoritesView: View {
                 Button {
                     Task { await open(favorite) }
                 } label: {
-                    HStack(spacing: 12) {
-                        PosterImage(urlString: favorite.posterURL, cornerRadius: 10)
-                            .frame(width: 54)
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text(favorite.name)
-                                .font(.system(size: 15.5 * settings.fontScale, weight: .semibold))
-                                .foregroundStyle(.primary)
-                                .lineLimit(2)
-                            let subtitle = favoriteSubtitle(favorite)
-                            if !subtitle.isEmpty {
-                                Text(subtitle)
-                                    .font(.system(size: 12.5 * settings.fontScale))
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                            }
+                    LibraryRow(title: favorite.name, posterURL: favorite.posterURL) {
+                        let subtitle = favoriteSubtitle(favorite)
+                        if !subtitle.isEmpty {
+                            Text(subtitle)
+                                .font(.system(size: 12.5 * settings.fontScale))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
                         }
-                        Spacer()
+                    } accessory: {
                         if loadingItemID == favorite.id {
                             ProgressView()
                         } else {
@@ -149,9 +207,6 @@ struct FavoritesView: View {
                                 .foregroundStyle(.secondary)
                         }
                     }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .contextMenu {
@@ -168,37 +223,13 @@ struct FavoritesView: View {
     }
 
     private var gridContent: some View {
-        LazyVGrid(
-            columns: Array(repeating: GridItem(.flexible(), spacing: CGFloat(settings.gridSpacing), alignment: .top),
-                           count: max(2, min(settings.posterColumns, 5))),
-            spacing: CGFloat(settings.gridSpacing) + 2
-        ) {
+        LazyVGrid(columns: settings.posterGrid, spacing: CGFloat(settings.gridSpacing) + 2) {
             ForEach(sortedFavorites) { favorite in
                 Button {
                     Task { await open(favorite) }
                 } label: {
-                    VStack(alignment: .leading, spacing: 0) {
-                        PosterImage(urlString: favorite.posterURL, cornerRadius: 0)
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(favorite.name)
-                                .font(.system(size: 13.5 * settings.fontScale, weight: .semibold))
-                                .foregroundStyle(.primary)
-                                .lineLimit(2)
-                                .multilineTextAlignment(favorite.name.count <= 8 ? .center : .leading)
-                                .frame(maxWidth: .infinity, alignment: favorite.name.count <= 8 ? .center : .leading)
-                            let subtitle = favoriteSubtitle(favorite)
-                            if !subtitle.isEmpty {
-                                Text(subtitle)
-                                    .font(.system(size: 11 * settings.fontScale))
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                            }
-                        }
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 8)
-                    }
-                    .glassCard(interactive: true)
-                    .clipShape(RoundedRectangle(cornerRadius: settings.radius, style: .continuous))
+                    LibraryGridCard(title: favorite.name, posterURL: favorite.posterURL,
+                                    caption: favoriteSubtitle(favorite))
                 }
                 .buttonStyle(.plain)
                 .contextMenu {
@@ -220,22 +251,10 @@ struct FavoritesView: View {
     }
 
     private func open(_ favorite: FavoriteItem) async {
-        // 直达链接收藏：vodID 就是播放地址、没有对应源站，
-        // 点击直接进播放器，不能按源站详情去拉（必然打不开）
-        if favorite.sourceName == "直达链接"
-            || favorite.vodID.hasPrefix("http://")
-            || favorite.vodID.hasPrefix("https://") {
-            let item = VideoItem(
-                sourceID: favorite.sourceID, sourceName: favorite.sourceName,
-                vodID: favorite.vodID, name: favorite.name,
-                posterURL: favorite.posterURL, remarks: favorite.remarks,
-                year: "", area: "", typeName: favorite.typeName ?? "",
-                actor: "", director: "", content: "",
-                lines: [PlayLine(name: "直达",
-                                 episodes: [Episode(name: "播放", url: favorite.vodID)])]
-            )
+        // 直达链接没有对应的源，直接用链接还原
+        if favorite.sourceName == VideoItem.directSourceName {
             errorText = nil
-            playContext = PlayContext(item: item, line: item.lines[0], episodeIndex: 0)
+            detailItem = VideoItem.direct(link: favorite.vodID, name: favorite.name)
             return
         }
         guard let source = store.source(by: favorite.sourceID) else {
@@ -263,8 +282,8 @@ struct HistoryView: View {
     @EnvironmentObject private var store: AppStore
     @EnvironmentObject private var settings: SettingsStore
     @State private var playContext: PlayContext? = nil
-    @State private var showClearConfirm = false
     @State private var loadingEntryID: String? = nil
+    @State private var showClearConfirm = false
 
     private var sortedHistory: [HistoryItem] {
         switch settings.historySort {
@@ -305,9 +324,7 @@ struct HistoryView: View {
             }
         }
         .navigationTitle("历史")
-        .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
-        .toolbarBackground(.visible, for: .navigationBar)
-        .navigationBarTitleDisplayMode(.inline)
+        .glassNavigationBar()
         .confirmationDialog("确定清空全部观看历史吗？", isPresented: $showClearConfirm,
                             titleVisibility: .visible) {
             Button("清空", role: .destructive) { store.clearHistory() }
@@ -326,31 +343,23 @@ struct HistoryView: View {
                     Divider().padding(.leading, 86)
                 }
                 Button {
-                    Task { await resume(entry) }
+                    resume(entry)
                 } label: {
-                    HStack(spacing: 12) {
-                        PosterImage(urlString: entry.posterURL, cornerRadius: 10)
-                            .frame(width: 54)
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text(entry.name)
-                                .font(.system(size: 15.5 * settings.fontScale, weight: .semibold))
-                                .foregroundStyle(.primary)
-                                .lineLimit(2)
-                            Text("\(entry.lineName) · \(entry.episodeName)")
-                                .font(.system(size: 12.5 * settings.fontScale))
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                            if entry.progress > 0 {
-                                HStack(spacing: 8) {
-                                    ProgressView(value: entry.progress)
-                                        .tint(settings.accent)
-                                    Text(progressLabel(entry))
-                                        .font(.system(size: 11))
-                                        .foregroundStyle(.secondary)
-                                }
+                    LibraryRow(title: entry.name, posterURL: entry.posterURL) {
+                        Text("\(entry.lineName) · \(entry.episodeName)")
+                            .font(.system(size: 12.5 * settings.fontScale))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                        if entry.progress > 0 {
+                            HStack(spacing: 8) {
+                                ProgressView(value: entry.progress)
+                                    .tint(settings.accent)
+                                Text(progressLabel(entry))
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(.secondary)
                             }
                         }
-                        Spacer()
+                    } accessory: {
                         if loadingEntryID == entry.id {
                             ProgressView()
                         } else {
@@ -359,9 +368,6 @@ struct HistoryView: View {
                                 .foregroundStyle(settings.accent)
                         }
                     }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .contextMenu {
@@ -378,42 +384,14 @@ struct HistoryView: View {
     }
 
     private var gridContent: some View {
-        LazyVGrid(
-            columns: Array(repeating: GridItem(.flexible(), spacing: CGFloat(settings.gridSpacing), alignment: .top),
-                           count: max(2, min(settings.posterColumns, 5))),
-            spacing: CGFloat(settings.gridSpacing) + 2
-        ) {
+        LazyVGrid(columns: settings.posterGrid, spacing: CGFloat(settings.gridSpacing) + 2) {
             ForEach(sortedHistory) { entry in
                 Button {
-                    Task { await resume(entry) }
+                    resume(entry)
                 } label: {
-                    VStack(alignment: .leading, spacing: 0) {
-                        ZStack(alignment: .bottomLeading) {
-                            PosterImage(urlString: entry.posterURL, cornerRadius: 0)
-                            if entry.progress > 0 {
-                                ProgressView(value: entry.progress)
-                                    .tint(settings.accent)
-                                    .padding(.horizontal, 8)
-                                    .padding(.bottom, 6)
-                            }
-                        }
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(entry.name)
-                                .font(.system(size: 13.5 * settings.fontScale, weight: .semibold))
-                                .foregroundStyle(.primary)
-                                .lineLimit(2)
-                                .multilineTextAlignment(entry.name.count <= 8 ? .center : .leading)
-                                .frame(maxWidth: .infinity, alignment: entry.name.count <= 8 ? .center : .leading)
-                            Text("\(entry.episodeName) · \(progressLabel(entry))")
-                                .font(.system(size: 11 * settings.fontScale))
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        }
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 8)
-                    }
-                    .glassCard(interactive: true)
-                    .clipShape(RoundedRectangle(cornerRadius: settings.radius, style: .continuous))
+                    LibraryGridCard(title: entry.name, posterURL: entry.posterURL,
+                                    caption: "\(entry.episodeName) · \(progressLabel(entry))",
+                                    progress: entry.progress)
                 }
                 .buttonStyle(.plain)
                 .contextMenu {
@@ -433,37 +411,27 @@ struct HistoryView: View {
         return String(format: "看到 %d:%02d", minutes, seconds)
     }
 
-    /// 历史续播：先按源 + 片 id 重新拉详情，拿到完整线路/剧集列表
-    /// （能选集、连播、换线），定位到上次的线路与集；
-    /// 拉不到（源已删/下架/直达链接）才退回单集续播。
-    private func resume(_ entry: HistoryItem) async {
+    /// 续播：先向源站补全整部片的线路选集（可选集、连播、换线）；
+    /// 拿不到时退回只播记录里的这一集
+    private func resume(_ entry: HistoryItem) {
         guard loadingEntryID == nil else { return }
         loadingEntryID = entry.id
-        defer { loadingEntryID = nil }
-        if let source = store.source(by: entry.sourceID),
-           let detailed = try? await CMSClient(timeout: settings.requestTimeout)
-               .detail(source: source, vodID: entry.vodID),
-           !detailed.lines.isEmpty {
-            // 优先上次的线路，其次第一条有集数的线路
-            let line = detailed.lines.first { $0.name == entry.lineName }
-                ?? detailed.lines.first { !$0.episodes.isEmpty }
-            if let line, !line.episodes.isEmpty {
-                // 优先同集地址，其次同集名，最后第一集
-                let index = line.episodes.firstIndex { $0.url == entry.episodeURL }
-                    ?? line.episodes.firstIndex { $0.name == entry.episodeName }
-                    ?? 0
-                playContext = PlayContext(item: detailed, line: line,
-                                          episodeIndex: index)
+        Task {
+            defer { loadingEntryID = nil }
+            if entry.sourceName != VideoItem.directSourceName,
+               let source = store.source(by: entry.sourceID),
+               let item = try? await CMSClient(timeout: 6, maxAttempts: 1)
+                   .detail(source: source, vodID: entry.vodID),
+               let found = item.locate(lineName: entry.lineName, episodeURL: entry.episodeURL) {
+                playContext = PlayContext(item: item, line: found.line, episodeIndex: found.index)
                 return
             }
+            let item = VideoItem(
+                sourceID: entry.sourceID, sourceName: entry.sourceName, vodID: entry.vodID,
+                name: entry.name, posterURL: entry.posterURL,
+                lines: [PlayLine(name: entry.lineName,
+                                 episodes: [Episode(name: entry.episodeName, url: entry.episodeURL)])])
+            playContext = PlayContext(item: item, line: item.lines[0], episodeIndex: 0)
         }
-        let item = VideoItem(
-            sourceID: entry.sourceID, sourceName: entry.sourceName, vodID: entry.vodID,
-            name: entry.name, posterURL: entry.posterURL, remarks: "", year: "", area: "",
-            typeName: entry.typeName ?? "", actor: "", director: "", content: "",
-            lines: [PlayLine(name: entry.lineName,
-                             episodes: [Episode(name: entry.episodeName, url: entry.episodeURL)])]
-        )
-        playContext = PlayContext(item: item, line: item.lines[0], episodeIndex: 0)
     }
 }

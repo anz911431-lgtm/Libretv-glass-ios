@@ -94,7 +94,7 @@ struct GlassCardModifier: ViewModifier {
             return AnyView(
                 content
                     .background(
-                        (colorScheme == .dark ? Color.white : Color.white)
+                        Color.white
                             .opacity(max(0, settings.glassOpacity - 0.45)),
                         in: shape
                     )
@@ -133,6 +133,13 @@ struct GlassCardModifier: ViewModifier {
 extension View {
     func glassCard(interactive: Bool = false) -> some View {
         modifier(GlassCardModifier(interactive: interactive))
+    }
+
+    /// 全 App 统一的毛玻璃导航栏（小标题）
+    func glassNavigationBar() -> some View {
+        toolbarBackground(.ultraThinMaterial, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
+            .navigationBarTitleDisplayMode(.inline)
     }
 
     /// iOS 26 原生液态玻璃圆形按钮（interactive 按压形变），低版本 material 兜底
@@ -392,11 +399,7 @@ struct MountainShape: Shape {
 extension View {
     /// 点键盘外区域收起键盘（iOS 原生逻辑）：同时手势，不挡按钮点击
     func dismissKeyboardOnTap() -> some View {
-        simultaneousGesture(TapGesture().onEnded {
-            UIApplication.shared.sendAction(
-                #selector(UIResponder.resignFirstResponder),
-                to: nil, from: nil, for: nil)
-        })
+        simultaneousGesture(TapGesture().onEnded { dismissKeyboard() })
     }
 }
 

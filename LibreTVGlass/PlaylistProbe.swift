@@ -19,10 +19,6 @@ enum BrowserHeaders {
         if strategy >= 1, let referer, !referer.isEmpty {
             request.setValue(referer, forHTTPHeaderField: "Referer")
         }
-        if strategy >= 2 {
-            request.setValue("keep-alive", forHTTPHeaderField: "Connection")
-            request.cachePolicy = .reloadIgnoringLocalCacheData
-        }
     }
 }
 
@@ -39,124 +35,121 @@ struct PlaylistProbeResult {
 /// 播放列表 / 子列表 / 分片 / 密钥所在的全部域名（供小火箭分流规则使用）。
 /// 只读前若干行、限制递归深度，避免大列表拖慢。
 enum PlaylistProbe {
+    private static let maxPlaylistBytes = 512 * 1024
+
     static func probe(urlString: String) async -> PlaylistProbeResult {
         var result = PlaylistProbeResult()
-        guard let url = URL(string: urlString),
-              url.pathExtension.lowercased() == "m3u8" || urlString.contains(".m3u8") else {
-            if let host = URL(string: urlString)?.host { result.hosts.insert(host) }
-            return result
-        }
+        guard let url = URL(string: urlString) else { return result }
         if let host = url.host { result.hosts.insert(host) }
-        guard let text = await fetchText(url: url) else { return result }
+        guard urlString.lowercased().contains(".m3u8"),
+              let text = await fetchText(url: url) else { return result }
         result.fetchedPlaylist = true
         parse(text: text, baseURL: url, into: &result)
+        // 主列表里的子列表/密钥/音轨域名，或单档列表里的分片/密钥域名
+        collectHosts(text: text, baseURL: url, into: &result.hosts)
 
         // 再探一层子列表，收集分片/密钥域名
-        let subURLs = result.variants.prefix(3).compactMap { URL(string: $0.url) }
-        for sub in subURLs {
-            if let host = sub.host { result.hosts.insert(host) }
+        for sub in result.variants.prefix(3).compactMap({ URL(string: $0.url) }) {
             if let subText = await fetchText(url: sub) {
                 collectHosts(text: subText, baseURL: sub, into: &result.hosts)
             }
         }
-        // 单档（media playlist）直接收集分片/密钥域名
-        if result.variants.isEmpty {
-            collectHosts(text: text, baseURL: url, into: &result.hosts)
+        // 音轨单独成流时，直接播子列表会没有声音：这类源不提供切档，交给系统自适应
+        let hasSeparateAudio = text.components(separatedBy: .newlines).contains {
+            $0.hasPrefix("#EXT-X-MEDIA:") && $0.contains("TYPE=AUDIO") && $0.contains("URI=")
         }
-        result.variants.sort { $0.height > $1.height }
+        if hasSeparateAudio {
+            result.variants = []
+        } else {
+            result.variants.sort { $0.height > $1.height }
+        }
         return result
     }
 
+    /// 只读前 512KB（足够解析档位与首批分片）；不是 m3u8 内容（如错误网页）返回 nil
     private static func fetchText(url: URL) async -> String? {
         var request = URLRequest(url: url)
         request.timeoutInterval = 10
         BrowserHeaders.apply(to: &request, strategy: 0)
-        guard let (data, response) = try? await URLSession.shared.data(for: request),
+        guard let (data, response) = try? await URLSession.shared.prefixData(for: request, limit: maxPlaylistBytes),
               let http = response as? HTTPURLResponse,
               (200..<300).contains(http.statusCode) else { return nil }
-        // 只取前 512KB 足够解析档位与首批分片
-        let slice = data.prefix(512 * 1024)
-        return String(data: slice, encoding: .utf8)
+        let text = String(decoding: data, as: UTF8.self)
+        return text.contains("#EXTM3U") ? text : nil
     }
 
     private static func parse(text: String, baseURL: URL, into result: inout PlaylistProbeResult) {
-        let lines = text.components(separatedBy: .newlines)
         var pending: (width: Int, height: Int, bandwidth: Int)? = nil
-        for rawLine in lines {
+        for rawLine in text.components(separatedBy: .newlines) {
             let line = rawLine.trimmingCharacters(in: .whitespaces)
             if line.hasPrefix("#EXT-X-STREAM-INF") {
                 var width = 0, height = 0, bandwidth = 0
                 if let range = line.range(of: "RESOLUTION=") {
-                    let rest = line[range.upperBound...]
-                    let res = rest.prefix { $0 != "," && $0 != " " }
-                    let parts = res.split(separator: "x")
+                    let parts = line[range.upperBound...]
+                        .prefix { $0 != "," && $0 != " " }
+                        .split(separator: "x")
                     if parts.count == 2 {
                         width = Int(parts[0]) ?? 0
                         height = Int(parts[1]) ?? 0
                     }
                 }
                 if let range = line.range(of: "BANDWIDTH=") {
-                    let rest = line[range.upperBound...]
-                    let digits = rest.prefix { $0.isNumber }
-                    bandwidth = Int(digits) ?? 0
+                    bandwidth = Int(line[range.upperBound...].prefix { $0.isNumber }) ?? 0
                 }
                 pending = (width, height, bandwidth)
-            } else if !line.isEmpty, !line.hasPrefix("#") {
-                if let p = pending {
-                    let absolute = URL(string: line, relativeTo: baseURL)?.absoluteURL.absoluteString ?? line
-                    result.variants.append(StreamVariant(url: absolute,
-                                                         width: p.width,
-                                                         height: p.height,
-                                                         bandwidth: p.bandwidth))
-                    pending = nil
-                }
+            } else if !line.isEmpty, !line.hasPrefix("#"), let p = pending {
+                let absolute = URL(string: line, relativeTo: baseURL)?.absoluteString ?? line
+                result.variants.append(StreamVariant(url: absolute, width: p.width,
+                                                     height: p.height, bandwidth: p.bandwidth))
+                pending = nil
             }
         }
     }
 
     private static func collectHosts(text: String, baseURL: URL, into hosts: inout Set<String>) {
-        var scanned = 0
-        for rawLine in text.components(separatedBy: .newlines) {
-            scanned += 1
-            if scanned > 400 { break }
+        func insert(_ reference: String) {
+            if let host = URL(string: reference, relativeTo: baseURL)?.absoluteURL.host {
+                hosts.insert(host)
+            }
+        }
+        for rawLine in text.components(separatedBy: .newlines).prefix(400) {
             let line = rawLine.trimmingCharacters(in: .whitespaces)
             // 分片行
-            if !line.isEmpty, !line.hasPrefix("#") {
-                if let host = URL(string: line, relativeTo: baseURL)?.absoluteURL.host {
-                    hosts.insert(host)
-                }
-            }
+            if !line.isEmpty, !line.hasPrefix("#") { insert(line) }
             // 密钥 / 初始化片段 URI="..."
-            if line.contains("URI=\"") {
-                let parts = line.components(separatedBy: "URI=\"")
-                if parts.count > 1 {
-                    let uri = parts[1].prefix { $0 != "\"" }
-                    if let host = URL(string: String(uri), relativeTo: baseURL)?.absoluteURL.host {
-                        hosts.insert(host)
-                    }
-                }
-            }
+            let parts = line.components(separatedBy: "URI=\"")
+            if parts.count > 1 { insert(String(parts[1].prefix { $0 != "\"" })) }
         }
     }
 }
 
 /// 小火箭（Shadowrocket）分流规则生成
 enum ShadowrocketRules {
-    /// 单个域名收敛成的后缀（取最后两段，粗略处理 com.cn 等三段公共后缀）
-    static func suffix(for host: String) -> String? {
-        let parts = host.lowercased().split(separator: ".").map(String.init)
+    /// 常见的两段式公共后缀，避免生成范围过大的规则
+    private static let twoPartSuffixes: Set<String> = [
+        "com.cn", "net.cn", "org.cn", "gov.cn", "co.uk", "com.hk", "com.tw",
+        "co.jp", "co.kr", "com.sg", "com.au", "com.my"
+    ]
+    private static let allowedCharacters = CharacterSet.alphanumerics
+        .union(CharacterSet(charactersIn: "-_."))
+
+    /// 单个域名对应的直连规则。域名来自源站返回的数据，含其他字符的一律丢弃，
+    /// 防止借主机名往规则文本里注入内容
+    static func rule(for host: String) -> String? {
+        let host = host.lowercased()
+        guard host.unicodeScalars.allSatisfy({ allowedCharacters.contains($0) }) else { return nil }
+        let parts = host.split(separator: ".").map(String.init)
         guard parts.count >= 2 else { return nil }
-        let twoPartSuffixes: Set<String> = ["com.cn", "net.cn", "org.cn", "gov.cn", "co.uk", "com.hk", "com.tw"]
-        let lastTwo = parts.suffix(2).joined(separator: ".")
-        if twoPartSuffixes.contains(lastTwo), parts.count >= 3 {
-            return parts.suffix(3).joined(separator: ".")
+        // IP 地址不能按域名后缀处理
+        if parts.count == 4, parts.allSatisfy({ UInt8($0) != nil }) {
+            return "IP-CIDR,\(host)/32,DIRECT"
         }
-        return lastTwo
+        let isTwoPart = parts.count >= 3 && twoPartSuffixes.contains(parts.suffix(2).joined(separator: "."))
+        return "DOMAIN-SUFFIX,\(parts.suffix(isTwoPart ? 3 : 2).joined(separator: ".")),DIRECT"
     }
 
-    /// 把域名收敛为后缀规则：去掉常见子域前缀，合并同后缀
-    static func suffixRules(hosts: [String]) -> [String] {
-        let suffixes = Set(hosts.compactMap { suffix(for: $0) })
-        return suffixes.sorted().map { "DOMAIN-SUFFIX,\($0),DIRECT" }
+    /// 合并同后缀后的规则清单
+    static func rules(hosts: [String]) -> [String] {
+        Set(hosts.compactMap { rule(for: $0) }).sorted()
     }
 }

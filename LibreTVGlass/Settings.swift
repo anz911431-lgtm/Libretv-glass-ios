@@ -57,21 +57,6 @@ enum BackgroundStyle: String, CaseIterable, Identifiable {
     }
 }
 
-/// 底部导航滑块样式（与网页版「底部液态玻璃滑块」一致）
-enum TabSliderStyle: String, CaseIterable, Identifiable {
-    case liquid // 液态玻璃胶囊，可拖动
-    case soft   // 柔和色块
-    case off    // 关闭，仅文字/图标变色
-    var id: String { rawValue }
-    var label: String {
-        switch self {
-        case .liquid: return "液态玻璃"
-        case .soft: return "柔和色块"
-        case .off: return "关闭"
-        }
-    }
-}
-
 enum AppearanceMode: String, CaseIterable, Identifiable {
     case system, light, dark
     var id: String { rawValue }
@@ -170,162 +155,150 @@ enum SettingsPreset: String, CaseIterable, Identifiable {
 }
 
 // MARK: - 个性化设置（UserDefaults 持久化，修改实时生效）
+//
+// 新增设置项只需两处：声明属性、在 load() 里读取。
+// 备份导出/导入/恢复默认所用的键名由 load() 自动登记。
 
 @MainActor
 final class SettingsStore: ObservableObject {
     private let defaults = UserDefaults.standard
+    private var keys: Set<String> = []
+    private var isLoading = false
 
-    @Published var themeColor: ThemeColorOption { didSet { defaults.set(themeColor.rawValue, forKey: "themeColor") } }
-    @Published var backgroundStyle: BackgroundStyle { didSet { defaults.set(backgroundStyle.rawValue, forKey: "backgroundStyle") } }
-    @Published var appearance: AppearanceMode { didSet { defaults.set(appearance.rawValue, forKey: "appearance") } }
+    @Published var themeColor = ThemeColorOption.forest { didSet { persist(themeColor.rawValue, "themeColor") } }
+    @Published var backgroundStyle = BackgroundStyle.watercolor { didSet { persist(backgroundStyle.rawValue, "backgroundStyle") } }
+    @Published var appearance = AppearanceMode.system { didSet { persist(appearance.rawValue, "appearance") } }
     /// 玻璃透明度 0.1 ... 1.0（越大越不透明）
-    @Published var glassOpacity: Double { didSet { defaults.set(glassOpacity, forKey: "glassOpacity") } }
+    @Published var glassOpacity = 0.55 { didSet { persist(glassOpacity, "glassOpacity") } }
     /// 背景模糊/柔光强度 0 ... 40
-    @Published var blurRadius: Double { didSet { defaults.set(blurRadius, forKey: "blurRadius") } }
+    @Published var blurRadius: Double = 18 { didSet { persist(blurRadius, "blurRadius") } }
     /// 卡片圆角 8 ... 36
-    @Published var cornerRadius: Double { didSet { defaults.set(cornerRadius, forKey: "cornerRadius") } }
+    @Published var cornerRadius: Double = 22 { didSet { persist(cornerRadius, "cornerRadius") } }
     /// 字体缩放 0.85 ... 1.3
-    @Published var fontScale: Double { didSet { defaults.set(fontScale, forKey: "fontScale") } }
+    @Published var fontScale = 1.0 { didSet { persist(fontScale, "fontScale") } }
     /// 海报列数 2 ... 5
-    @Published var posterColumns: Int { didSet { defaults.set(posterColumns, forKey: "posterColumns") } }
+    @Published var posterColumns = 3 { didSet { persist(posterColumns, "posterColumns") } }
     /// 默认倍速
-    @Published var defaultRate: Double { didSet { defaults.set(defaultRate, forKey: "defaultRate") } }
-    @Published var autoPlayNext: Bool { didSet { defaults.set(autoPlayNext, forKey: "autoPlayNext") } }
-    @Published var resumePlayback: Bool { didSet { defaults.set(resumePlayback, forKey: "resumePlayback") } }
-    @Published var showSourceBadge: Bool { didSet { defaults.set(showSourceBadge, forKey: "showSourceBadge") } }
-    @Published var glassInteractive: Bool { didSet { defaults.set(glassInteractive, forKey: "glassInteractive") } }
-
+    @Published var defaultRate = 1.0 { didSet { persist(defaultRate, "defaultRate") } }
+    @Published var autoPlayNext = true { didSet { persist(autoPlayNext, "autoPlayNext") } }
+    @Published var resumePlayback = true { didSet { persist(resumePlayback, "resumePlayback") } }
+    @Published var showSourceBadge = true { didSet { persist(showSourceBadge, "showSourceBadge") } }
+    @Published var glassInteractive = true { didSet { persist(glassInteractive, "glassInteractive") } }
     // 外观进阶
-    @Published var mountainOpacity: Double { didSet { defaults.set(mountainOpacity, forKey: "mountainOpacity") } }
-    @Published var showMountains: Bool { didSet { defaults.set(showMountains, forKey: "showMountains") } }
-    @Published var tabBarOpacity: Double { didSet { defaults.set(tabBarOpacity, forKey: "tabBarOpacity") } }
-    @Published var tabBarLabels: Bool { didSet { defaults.set(tabBarLabels, forKey: "tabBarLabels") } }
-    @Published var tabSliderStyle: TabSliderStyle { didSet { defaults.set(tabSliderStyle.rawValue, forKey: "tabSliderStyle") } }
+    @Published var mountainOpacity = 0.5 { didSet { persist(mountainOpacity, "mountainOpacity") } }
+    @Published var showMountains = true { didSet { persist(showMountains, "showMountains") } }
     // 布局海报
-    @Published var gridSpacing: Double { didSet { defaults.set(gridSpacing, forKey: "gridSpacing") } }
-    @Published var pagePadding: Double { didSet { defaults.set(pagePadding, forKey: "pagePadding") } }
-    @Published var posterRatio: PosterRatioOption { didSet { defaults.set(posterRatio.rawValue, forKey: "posterRatio") } }
-    @Published var showRemarks: Bool { didSet { defaults.set(showRemarks, forKey: "showRemarks") } }
-    @Published var showSubtitle: Bool { didSet { defaults.set(showSubtitle, forKey: "showSubtitle") } }
-    @Published var cardPadding: Double { didSet { defaults.set(cardPadding, forKey: "cardPadding") } }
+    @Published var gridSpacing: Double = 12 { didSet { persist(gridSpacing, "gridSpacing") } }
+    @Published var pagePadding: Double = 16 { didSet { persist(pagePadding, "pagePadding") } }
+    @Published var posterRatio = PosterRatioOption.ratio2_3 { didSet { persist(posterRatio.rawValue, "posterRatio") } }
+    @Published var showRemarks = true { didSet { persist(showRemarks, "showRemarks") } }
+    @Published var showSubtitle = true { didSet { persist(showSubtitle, "showSubtitle") } }
     // 首页与搜索
-    @Published var homeSort: HomeSortOption { didSet { defaults.set(homeSort.rawValue, forKey: "homeSort") } }
-    @Published var homeAggregateAll: Bool { didSet { defaults.set(homeAggregateAll, forKey: "homeAggregateAll") } }
-    @Published var showCategories: Bool { didSet { defaults.set(showCategories, forKey: "showCategories") } }
-    @Published var searchDedupe: Bool { didSet { defaults.set(searchDedupe, forKey: "searchDedupe") } }
-    @Published var searchTimeout: Double { didSet { defaults.set(searchTimeout, forKey: "searchTimeout") } }
-    @Published var requestTimeout: Double { didSet { defaults.set(requestTimeout, forKey: "requestTimeout") } }
+    @Published var homeSort = HomeSortOption.sourceOrder { didSet { persist(homeSort.rawValue, "homeSort") } }
+    @Published var homeAggregateAll = true { didSet { persist(homeAggregateAll, "homeAggregateAll") } }
+    @Published var showCategories = true { didSet { persist(showCategories, "showCategories") } }
+    @Published var searchDedupe = true { didSet { persist(searchDedupe, "searchDedupe") } }
+    @Published var searchTimeout: Double = 15 { didSet { persist(searchTimeout, "searchTimeout") } }
+    @Published var requestTimeout: Double = 15 { didSet { persist(requestTimeout, "requestTimeout") } }
     // 播放清晰度与比例
-    @Published var quality: QualityOption { didSet { defaults.set(quality.rawValue, forKey: "quality") } }
-    @Published var aspectMode: AspectMode { didSet { defaults.set(aspectMode.rawValue, forKey: "aspectMode") } }
-    @Published var customAspectWidth: Double { didSet { defaults.set(customAspectWidth, forKey: "customAspectWidth") } }
-    @Published var customAspectHeight: Double { didSet { defaults.set(customAspectHeight, forKey: "customAspectHeight") } }
-    @Published var fillMode: FillMode { didSet { defaults.set(fillMode.rawValue, forKey: "fillMode") } }
-    @Published var videoScale: Double { didSet { defaults.set(videoScale, forKey: "videoScale") } }
-    @Published var videoOffsetX: Double { didSet { defaults.set(videoOffsetX, forKey: "videoOffsetX") } }
-    @Published var videoOffsetY: Double { didSet { defaults.set(videoOffsetY, forKey: "videoOffsetY") } }
-    @Published var videoBrightness: Double { didSet { defaults.set(videoBrightness, forKey: "videoBrightness") } }
-    @Published var videoContrast: Double { didSet { defaults.set(videoContrast, forKey: "videoContrast") } }
-    @Published var videoSaturation: Double { didSet { defaults.set(videoSaturation, forKey: "videoSaturation") } }
+    @Published var quality = QualityOption.auto { didSet { persist(quality.rawValue, "quality") } }
+    @Published var aspectMode = AspectMode.original { didSet { persist(aspectMode.rawValue, "aspectMode") } }
+    @Published var customAspectWidth: Double = 16 { didSet { persist(customAspectWidth, "customAspectWidth") } }
+    @Published var customAspectHeight: Double = 9 { didSet { persist(customAspectHeight, "customAspectHeight") } }
+    @Published var fillMode = FillMode.fit { didSet { persist(fillMode.rawValue, "fillMode") } }
+    @Published var videoScale = 1.0 { didSet { persist(videoScale, "videoScale") } }
+    @Published var videoOffsetX: Double = 0 { didSet { persist(videoOffsetX, "videoOffsetX") } }
+    @Published var videoOffsetY: Double = 0 { didSet { persist(videoOffsetY, "videoOffsetY") } }
+    @Published var videoBrightness: Double = 0 { didSet { persist(videoBrightness, "videoBrightness") } }
+    @Published var videoContrast = 1.0 { didSet { persist(videoContrast, "videoContrast") } }
+    @Published var videoSaturation = 1.0 { didSet { persist(videoSaturation, "videoSaturation") } }
     // 播放器行为
-    @Published var episodeColumns: Int { didSet { defaults.set(episodeColumns, forKey: "episodeColumns") } }
-    @Published var longPressRate: Double { didSet { defaults.set(longPressRate, forKey: "longPressRate") } }
-    @Published var skipSeconds: Double { didSet { defaults.set(skipSeconds, forKey: "skipSeconds") } }
-    @Published var showQualityBadge: Bool { didSet { defaults.set(showQualityBadge, forKey: "showQualityBadge") } }
-    @Published var probePlaylist: Bool { didSet { defaults.set(probePlaylist, forKey: "probePlaylist") } }
+    @Published var episodeColumns = 4 { didSet { persist(episodeColumns, "episodeColumns") } }
+    @Published var longPressRate = 2.0 { didSet { persist(longPressRate, "longPressRate") } }
+    @Published var skipSeconds: Double = 10 { didSet { persist(skipSeconds, "skipSeconds") } }
+    @Published var showQualityBadge = true { didSet { persist(showQualityBadge, "showQualityBadge") } }
+    @Published var probePlaylist = true { didSet { persist(probePlaylist, "probePlaylist") } }
     /// 播放失败自动探测并切换到能播的其他线路（保留进度），默认开
-    @Published var autoSwitchLineOnFailure: Bool { didSet { defaults.set(autoSwitchLineOnFailure, forKey: "autoSwitchLineOnFailure") } }
+    @Published var autoSwitchLineOnFailure = true { didSet { persist(autoSwitchLineOnFailure, "autoSwitchLineOnFailure") } }
     // 收藏/历史排列
-    @Published var favoritesLayout: LibraryLayoutOption { didSet { defaults.set(favoritesLayout.rawValue, forKey: "favoritesLayout") } }
-    @Published var favoritesSort: LibrarySortOption { didSet { defaults.set(favoritesSort.rawValue, forKey: "favoritesSort") } }
-    @Published var historyLayout: LibraryLayoutOption { didSet { defaults.set(historyLayout.rawValue, forKey: "historyLayout") } }
-    @Published var historySort: LibrarySortOption { didSet { defaults.set(historySort.rawValue, forKey: "historySort") } }
+    @Published var favoritesLayout = LibraryLayoutOption.list { didSet { persist(favoritesLayout.rawValue, "favoritesLayout") } }
+    @Published var favoritesSort = LibrarySortOption.recent { didSet { persist(favoritesSort.rawValue, "favoritesSort") } }
+    @Published var historyLayout = LibraryLayoutOption.list { didSet { persist(historyLayout.rawValue, "historyLayout") } }
+    @Published var historySort = LibrarySortOption.recent { didSet { persist(historySort.rawValue, "historySort") } }
 
-    init() {
-        let d = UserDefaults.standard
-        themeColor = ThemeColorOption(rawValue: d.string(forKey: "themeColor") ?? "") ?? .forest
-        backgroundStyle = BackgroundStyle(rawValue: d.string(forKey: "backgroundStyle") ?? "") ?? .watercolor
-        appearance = AppearanceMode(rawValue: d.string(forKey: "appearance") ?? "") ?? .system
-        glassOpacity = d.object(forKey: "glassOpacity") as? Double ?? 0.55
-        blurRadius = d.object(forKey: "blurRadius") as? Double ?? 18
-        cornerRadius = d.object(forKey: "cornerRadius") as? Double ?? 22
-        fontScale = d.object(forKey: "fontScale") as? Double ?? 1.0
-        posterColumns = d.object(forKey: "posterColumns") as? Int ?? 3
-        defaultRate = d.object(forKey: "defaultRate") as? Double ?? 1.0
-        autoPlayNext = d.object(forKey: "autoPlayNext") as? Bool ?? true
-        resumePlayback = d.object(forKey: "resumePlayback") as? Bool ?? true
-        showSourceBadge = d.object(forKey: "showSourceBadge") as? Bool ?? true
-        glassInteractive = d.object(forKey: "glassInteractive") as? Bool ?? true
+    init() { load() }
 
-        mountainOpacity = d.object(forKey: "mountainOpacity") as? Double ?? 0.5
-        showMountains = d.object(forKey: "showMountains") as? Bool ?? true
-        tabBarOpacity = d.object(forKey: "tabBarOpacity") as? Double ?? 1.0
-        tabBarLabels = d.object(forKey: "tabBarLabels") as? Bool ?? true
-        tabSliderStyle = TabSliderStyle(rawValue: d.string(forKey: "tabSliderStyle") ?? "") ?? .liquid
-        gridSpacing = d.object(forKey: "gridSpacing") as? Double ?? 12
-        pagePadding = d.object(forKey: "pagePadding") as? Double ?? 16
-        posterRatio = PosterRatioOption(rawValue: d.string(forKey: "posterRatio") ?? "") ?? .ratio2_3
-        showRemarks = d.object(forKey: "showRemarks") as? Bool ?? true
-        showSubtitle = d.object(forKey: "showSubtitle") as? Bool ?? true
-        cardPadding = d.object(forKey: "cardPadding") as? Double ?? 9
-        homeSort = HomeSortOption(rawValue: d.string(forKey: "homeSort") ?? "") ?? .sourceOrder
-        homeAggregateAll = d.object(forKey: "homeAggregateAll") as? Bool ?? true
-        showCategories = d.object(forKey: "showCategories") as? Bool ?? true
-        searchDedupe = d.object(forKey: "searchDedupe") as? Bool ?? true
-        searchTimeout = d.object(forKey: "searchTimeout") as? Double ?? 15
-        requestTimeout = d.object(forKey: "requestTimeout") as? Double ?? 15
-        quality = QualityOption(rawValue: d.string(forKey: "quality") ?? "") ?? .auto
-        aspectMode = AspectMode(rawValue: d.string(forKey: "aspectMode") ?? "") ?? .original
-        customAspectWidth = d.object(forKey: "customAspectWidth") as? Double ?? 16
-        customAspectHeight = d.object(forKey: "customAspectHeight") as? Double ?? 9
-        fillMode = FillMode(rawValue: d.string(forKey: "fillMode") ?? "") ?? .fit
-        videoScale = d.object(forKey: "videoScale") as? Double ?? 1.0
-        videoOffsetX = d.object(forKey: "videoOffsetX") as? Double ?? 0
-        videoOffsetY = d.object(forKey: "videoOffsetY") as? Double ?? 0
-        videoBrightness = d.object(forKey: "videoBrightness") as? Double ?? 0
-        videoContrast = d.object(forKey: "videoContrast") as? Double ?? 1.0
-        videoSaturation = d.object(forKey: "videoSaturation") as? Double ?? 1.0
-        episodeColumns = d.object(forKey: "episodeColumns") as? Int ?? 4
-        longPressRate = d.object(forKey: "longPressRate") as? Double ?? 2.0
-        skipSeconds = d.object(forKey: "skipSeconds") as? Double ?? 10
-        showQualityBadge = d.object(forKey: "showQualityBadge") as? Bool ?? true
-        probePlaylist = d.object(forKey: "probePlaylist") as? Bool ?? true
-        autoSwitchLineOnFailure = d.object(forKey: "autoSwitchLineOnFailure") as? Bool ?? true
-        favoritesLayout = LibraryLayoutOption(rawValue: d.string(forKey: "favoritesLayout") ?? "") ?? .list
-        favoritesSort = LibrarySortOption(rawValue: d.string(forKey: "favoritesSort") ?? "") ?? .recent
-        historyLayout = LibraryLayoutOption(rawValue: d.string(forKey: "historyLayout") ?? "") ?? .list
-        historySort = LibrarySortOption(rawValue: d.string(forKey: "historySort") ?? "") ?? .recent
+    /// 从 UserDefaults 读取全部设置，没存过的项用默认值（读取期间不回写）
+    private func load() {
+        isLoading = true
+        defer { isLoading = false }
+        themeColor = choice("themeColor", .forest)
+        backgroundStyle = choice("backgroundStyle", .watercolor)
+        appearance = choice("appearance", .system)
+        glassOpacity = value("glassOpacity", 0.55)
+        blurRadius = value("blurRadius", 18)
+        cornerRadius = value("cornerRadius", 22)
+        fontScale = value("fontScale", 1.0)
+        posterColumns = value("posterColumns", 3)
+        defaultRate = value("defaultRate", 1.0)
+        autoPlayNext = value("autoPlayNext", true)
+        resumePlayback = value("resumePlayback", true)
+        showSourceBadge = value("showSourceBadge", true)
+        glassInteractive = value("glassInteractive", true)
+        mountainOpacity = value("mountainOpacity", 0.5)
+        showMountains = value("showMountains", true)
+        gridSpacing = value("gridSpacing", 12)
+        pagePadding = value("pagePadding", 16)
+        posterRatio = choice("posterRatio", .ratio2_3)
+        showRemarks = value("showRemarks", true)
+        showSubtitle = value("showSubtitle", true)
+        homeSort = choice("homeSort", .sourceOrder)
+        homeAggregateAll = value("homeAggregateAll", true)
+        showCategories = value("showCategories", true)
+        searchDedupe = value("searchDedupe", true)
+        searchTimeout = value("searchTimeout", 15)
+        requestTimeout = value("requestTimeout", 15)
+        quality = choice("quality", .auto)
+        aspectMode = choice("aspectMode", .original)
+        customAspectWidth = value("customAspectWidth", 16)
+        customAspectHeight = value("customAspectHeight", 9)
+        fillMode = choice("fillMode", .fit)
+        videoScale = value("videoScale", 1.0)
+        videoOffsetX = value("videoOffsetX", 0)
+        videoOffsetY = value("videoOffsetY", 0)
+        videoBrightness = value("videoBrightness", 0)
+        videoContrast = value("videoContrast", 1.0)
+        videoSaturation = value("videoSaturation", 1.0)
+        episodeColumns = value("episodeColumns", 4)
+        longPressRate = value("longPressRate", 2.0)
+        skipSeconds = value("skipSeconds", 10)
+        showQualityBadge = value("showQualityBadge", true)
+        probePlaylist = value("probePlaylist", true)
+        autoSwitchLineOnFailure = value("autoSwitchLineOnFailure", true)
+        favoritesLayout = choice("favoritesLayout", .list)
+        favoritesSort = choice("favoritesSort", .recent)
+        historyLayout = choice("historyLayout", .list)
+        historySort = choice("historySort", .recent)
+    }
+
+    private func value<T>(_ key: String, _ fallback: T) -> T {
+        keys.insert(key)
+        return defaults.object(forKey: key) as? T ?? fallback
+    }
+
+    private func choice<T: RawRepresentable>(_ key: String, _ fallback: T) -> T where T.RawValue == String {
+        keys.insert(key)
+        return defaults.string(forKey: key).flatMap { T(rawValue: $0) } ?? fallback
+    }
+
+    private func persist(_ value: Any, _ key: String) {
+        if !isLoading { defaults.set(value, forKey: key) }
     }
 
     func resetAll() {
-        themeColor = .forest
-        backgroundStyle = .watercolor
-        appearance = .system
-        glassOpacity = 0.55
-        blurRadius = 18
-        cornerRadius = 22
-        fontScale = 1.0
-        posterColumns = 3
-        defaultRate = 1.0
-        autoPlayNext = true
-        resumePlayback = true
-        showSourceBadge = true
-        glassInteractive = true
-
-        mountainOpacity = 0.5; showMountains = true; tabBarOpacity = 1.0; tabBarLabels = true; tabSliderStyle = .liquid
-        gridSpacing = 12; pagePadding = 16; posterRatio = .ratio2_3
-        showRemarks = true; showSubtitle = true; cardPadding = 9
-        homeSort = .sourceOrder; homeAggregateAll = true; showCategories = true
-        searchDedupe = true; searchTimeout = 15; requestTimeout = 15
-        quality = .auto; aspectMode = .original
-        customAspectWidth = 16; customAspectHeight = 9; fillMode = .fit
-        videoScale = 1.0; videoOffsetX = 0; videoOffsetY = 0
-        videoBrightness = 0; videoContrast = 1.0; videoSaturation = 1.0
-        episodeColumns = 4; longPressRate = 2.0; skipSeconds = 10
-        showQualityBadge = true; probePlaylist = true; autoSwitchLineOnFailure = true
-        favoritesLayout = .list; favoritesSort = .recent; historyLayout = .list; historySort = .recent
+        for key in keys { defaults.removeObject(forKey: key) }
+        load()
     }
-
 
     // MARK: 预设 / 备份
 
@@ -356,28 +329,10 @@ final class SettingsStore: ObservableObject {
         }
     }
 
-    /// 全部设置键（导出/导入共用同一白名单，键集一致；
-    /// 新增设置项时同步加到这里，reloadFromDefaults 也要补）
-    static let allKeys: [String] = [
-        "themeColor", "backgroundStyle", "appearance", "glassOpacity",
-        "blurRadius", "cornerRadius", "fontScale", "posterColumns",
-        "defaultRate", "autoPlayNext", "resumePlayback", "showSourceBadge",
-        "glassInteractive", "mountainOpacity", "showMountains", "tabBarOpacity",
-        "tabBarLabels", "tabSliderStyle", "gridSpacing", "pagePadding",
-        "posterRatio", "showRemarks", "showSubtitle", "cardPadding",
-        "homeSort", "homeAggregateAll", "showCategories", "searchDedupe",
-        "searchTimeout", "requestTimeout", "quality", "aspectMode",
-        "customAspectWidth", "customAspectHeight", "fillMode", "videoScale",
-        "videoOffsetX", "videoOffsetY", "videoBrightness", "videoContrast",
-        "videoSaturation", "episodeColumns", "longPressRate", "skipSeconds",
-        "showQualityBadge", "probePlaylist", "autoSwitchLineOnFailure", "favoritesLayout",
-        "favoritesSort", "historyLayout", "historySort"
-    ]
-
     /// 导出全部设置为 JSON 文本（备份）
     func exportJSON() -> String {
         var dict: [String: Any] = [:]
-        for key in Self.allKeys {
+        for key in keys {
             if let value = defaults.object(forKey: key) { dict[key] = value }
         }
         if let data = try? JSONSerialization.data(withJSONObject: dict,
@@ -388,81 +343,28 @@ final class SettingsStore: ObservableObject {
         return "{}"
     }
 
-    /// 从 JSON 文本导入设置，返回是否成功
+    /// 从 JSON 文本导入设置，返回是否成功。
+    /// 只接受本类登记过的键，避免剪贴板内容改写代理、影视源等其他数据
     @discardableResult
     func importJSON(_ text: String) -> Bool {
         guard let data = text.data(using: .utf8),
-              let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              !dict.isEmpty else { return false }
-        // 只导入白名单内的设置键，且值只能是字符串/数字/布尔，
-        // 剪贴板里的任意键（如源、历史、代理配置）一律不写入
-        let whitelist = Set(Self.allKeys)
-        var imported = 0
-        for (key, value) in dict where whitelist.contains(key) {
-            guard value is String || value is NSNumber else { continue }
+              let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else { return false }
+        let accepted = dict.filter { keys.contains($0.key) && ($0.value is String || $0.value is NSNumber) }
+        guard !accepted.isEmpty else { return false }
+        for (key, value) in accepted {
             defaults.set(value, forKey: key)
-            imported += 1
         }
-        guard imported > 0 else { return false }
-        reloadFromDefaults()
+        load()
         return true
-    }
-
-    private func reloadFromDefaults() {
-        let d = defaults
-        themeColor = ThemeColorOption(rawValue: d.string(forKey: "themeColor") ?? "") ?? themeColor
-        backgroundStyle = BackgroundStyle(rawValue: d.string(forKey: "backgroundStyle") ?? "") ?? backgroundStyle
-        appearance = AppearanceMode(rawValue: d.string(forKey: "appearance") ?? "") ?? appearance
-        glassOpacity = d.object(forKey: "glassOpacity") as? Double ?? glassOpacity
-        blurRadius = d.object(forKey: "blurRadius") as? Double ?? blurRadius
-        cornerRadius = d.object(forKey: "cornerRadius") as? Double ?? cornerRadius
-        fontScale = d.object(forKey: "fontScale") as? Double ?? fontScale
-        posterColumns = d.object(forKey: "posterColumns") as? Int ?? posterColumns
-        defaultRate = d.object(forKey: "defaultRate") as? Double ?? defaultRate
-        autoPlayNext = d.object(forKey: "autoPlayNext") as? Bool ?? autoPlayNext
-        resumePlayback = d.object(forKey: "resumePlayback") as? Bool ?? resumePlayback
-        showSourceBadge = d.object(forKey: "showSourceBadge") as? Bool ?? showSourceBadge
-        glassInteractive = d.object(forKey: "glassInteractive") as? Bool ?? glassInteractive
-        mountainOpacity = d.object(forKey: "mountainOpacity") as? Double ?? mountainOpacity
-        showMountains = d.object(forKey: "showMountains") as? Bool ?? showMountains
-        tabBarOpacity = d.object(forKey: "tabBarOpacity") as? Double ?? tabBarOpacity
-        tabBarLabels = d.object(forKey: "tabBarLabels") as? Bool ?? tabBarLabels
-        tabSliderStyle = TabSliderStyle(rawValue: d.string(forKey: "tabSliderStyle") ?? "") ?? tabSliderStyle
-        gridSpacing = d.object(forKey: "gridSpacing") as? Double ?? gridSpacing
-        pagePadding = d.object(forKey: "pagePadding") as? Double ?? pagePadding
-        posterRatio = PosterRatioOption(rawValue: d.string(forKey: "posterRatio") ?? "") ?? posterRatio
-        showRemarks = d.object(forKey: "showRemarks") as? Bool ?? showRemarks
-        showSubtitle = d.object(forKey: "showSubtitle") as? Bool ?? showSubtitle
-        cardPadding = d.object(forKey: "cardPadding") as? Double ?? cardPadding
-        homeSort = HomeSortOption(rawValue: d.string(forKey: "homeSort") ?? "") ?? homeSort
-        homeAggregateAll = d.object(forKey: "homeAggregateAll") as? Bool ?? homeAggregateAll
-        showCategories = d.object(forKey: "showCategories") as? Bool ?? showCategories
-        searchDedupe = d.object(forKey: "searchDedupe") as? Bool ?? searchDedupe
-        searchTimeout = d.object(forKey: "searchTimeout") as? Double ?? searchTimeout
-        requestTimeout = d.object(forKey: "requestTimeout") as? Double ?? requestTimeout
-        quality = QualityOption(rawValue: d.string(forKey: "quality") ?? "") ?? quality
-        aspectMode = AspectMode(rawValue: d.string(forKey: "aspectMode") ?? "") ?? aspectMode
-        customAspectWidth = d.object(forKey: "customAspectWidth") as? Double ?? customAspectWidth
-        customAspectHeight = d.object(forKey: "customAspectHeight") as? Double ?? customAspectHeight
-        fillMode = FillMode(rawValue: d.string(forKey: "fillMode") ?? "") ?? fillMode
-        videoScale = d.object(forKey: "videoScale") as? Double ?? videoScale
-        videoOffsetX = d.object(forKey: "videoOffsetX") as? Double ?? videoOffsetX
-        videoOffsetY = d.object(forKey: "videoOffsetY") as? Double ?? videoOffsetY
-        videoBrightness = d.object(forKey: "videoBrightness") as? Double ?? videoBrightness
-        videoContrast = d.object(forKey: "videoContrast") as? Double ?? videoContrast
-        videoSaturation = d.object(forKey: "videoSaturation") as? Double ?? videoSaturation
-        episodeColumns = d.object(forKey: "episodeColumns") as? Int ?? episodeColumns
-        longPressRate = d.object(forKey: "longPressRate") as? Double ?? longPressRate
-        skipSeconds = d.object(forKey: "skipSeconds") as? Double ?? skipSeconds
-        showQualityBadge = d.object(forKey: "showQualityBadge") as? Bool ?? showQualityBadge
-        probePlaylist = d.object(forKey: "probePlaylist") as? Bool ?? probePlaylist
-        autoSwitchLineOnFailure = d.object(forKey: "autoSwitchLineOnFailure") as? Bool ?? autoSwitchLineOnFailure
-        favoritesLayout = LibraryLayoutOption(rawValue: d.string(forKey: "favoritesLayout") ?? "") ?? favoritesLayout
-        favoritesSort = LibrarySortOption(rawValue: d.string(forKey: "favoritesSort") ?? "") ?? favoritesSort
-        historyLayout = LibraryLayoutOption(rawValue: d.string(forKey: "historyLayout") ?? "") ?? historyLayout
-        historySort = LibrarySortOption(rawValue: d.string(forKey: "historySort") ?? "") ?? historySort
     }
 
     var accent: Color { themeColor.color }
     var radius: CGFloat { CGFloat(cornerRadius) }
+
+    /// 海报网格列定义（首页、搜索、收藏、历史共用）
+    var posterGrid: [GridItem] {
+        Array(repeating: GridItem(.flexible(), spacing: CGFloat(gridSpacing), alignment: .top),
+              count: max(2, min(posterColumns, 5)))
+    }
 }

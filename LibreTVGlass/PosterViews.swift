@@ -115,11 +115,7 @@ struct VideoGrid: View {
     var items: [VideoItem]
 
     var body: some View {
-        LazyVGrid(
-            columns: Array(repeating: GridItem(.flexible(), spacing: CGFloat(settings.gridSpacing), alignment: .top),
-                           count: max(2, min(settings.posterColumns, 5))),
-            spacing: CGFloat(settings.gridSpacing) + 2
-        ) {
+        LazyVGrid(columns: settings.posterGrid, spacing: CGFloat(settings.gridSpacing) + 2) {
             ForEach(items) { item in
                 NavigationLink(value: item) {
                     VideoCard(item: item)
