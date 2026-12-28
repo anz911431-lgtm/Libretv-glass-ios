@@ -93,17 +93,9 @@ struct HomeView: View {
                 }
                 .padding(CGFloat(settings.pagePadding))
                 .padding(.bottom, 24)
-                .background(
-                    GeometryReader { geo in
-                        Color.clear.preference(
-                            key: HomeScrollOffsetKey.self,
-                            value: geo.frame(in: .named("homeScroll")).minY)
-                    }
-                )
             }
-            .coordinateSpace(name: "homeScroll")
-            .onPreferenceChange(HomeScrollOffsetKey.self) { offset in
-                updateHeaderCollapse(offset: offset)
+            .homeScrollTracking { scrolled in
+                updateHeaderCollapse(scrolled: scrolled)
             }
             .scrollDismissesKeyboard(.interactively)
             .refreshable { await reload() }
@@ -120,13 +112,14 @@ struct HomeView: View {
         }
     }
 
-    /// 顶部栏：恢复 1.3.7 改动前的导航栏形态——居中标题（17pt 半粗，
-    /// 与系统 inline 导航标题一致）、使用说明在右侧；按钮保留 iOS 26
-    /// 液态玻璃按压形变。整栏高度随滚动卷帘收缩（见 updateHeaderCollapse）。
+    /// 顶部栏：按旧版真机截图比例——居中大标题（28pt 半粗）、右上角
+    /// 大玻璃圆使用说明（64pt，图标 30pt），标题行下方留较大空白再接
+    /// 分类栏；按钮保留 iOS 26 液态玻璃按压形变。整栏高度随滚动
+    /// 卷帘收缩（见 updateHeaderCollapse）。
     private var homeHeader: some View {
         ZStack {
             Text("LibreTV Glass")
-                .font(.system(size: 17, weight: .semibold))
+                .font(.system(size: 28, weight: .semibold))
                 .foregroundStyle(.primary)
             HStack {
                 Spacer()
@@ -144,18 +137,18 @@ struct HomeView: View {
                     }
                 } label: {
                     Image(systemName: "book")
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(.system(size: 30, weight: .semibold))
                         .foregroundStyle(settings.accent)
-                        .frame(width: 36, height: 36)
+                        .frame(width: 64, height: 64)
                         .liquidGlassCircle()
                 }
                 .accessibilityLabel("使用说明")
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 20)
         }
-        .frame(height: 44)
-        .offset(y: -44 * headerCollapse)
-        .frame(height: 44 * (1 - headerCollapse))
+        .frame(height: 118)
+        .offset(y: -118 * headerCollapse)
+        .frame(height: 118 * (1 - headerCollapse))
         .clipped()
         .background(.ultraThinMaterial.opacity(0.55 * (1 - headerCollapse)))
         .allowsHitTesting(headerCollapse < 0.5)
@@ -164,9 +157,8 @@ struct HomeView: View {
     /// 卷帘式自动隐藏：内容上翻超过约 30pt 后，顶部栏高度随滚动距离
     /// 连续收缩、内容上移收起（不是透明度淡出）；滚回顶部自动展开。
     /// 分类栏在滚动内容里，不参与隐藏。
-    private func updateHeaderCollapse(offset: CGFloat) {
-        // offset 为内容顶相对滚动区顶的位置，顶部时约 0，上翻为负
-        let scrolled = -offset
+    private func updateHeaderCollapse(scrolled: CGFloat) {
+        // scrolled 为已上翻距离，顶部时约 0，上翻增大
         let progress = min(max((scrolled - 30) / 70, 0), 1)
         if abs(progress - headerCollapse) > 0.001 {
             headerCollapse = progress
@@ -863,10 +855,22 @@ enum FuzzySearch {
     }
 }
 
-/// 首页滚动偏移（顶部栏自动隐藏用）
-private struct HomeScrollOffsetKey: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = nextValue()
+extension View {
+    /// 首页滚动距离监听（顶部栏卷帘隐藏用）。iOS 18+ 用系统
+    /// onScrollGeometryChange 直接读 contentOffset，可靠跟手；
+    /// 旧系统不监听（顶部栏保持展开）。
+    /// 旧实现用 GeometryReader + PreferenceKey 在命名坐标系里量
+    /// 内容位置，真机上偏移值不更新，卷帘从不触发，故弃用。
+    @ViewBuilder
+    func homeScrollTracking(_ action: @escaping (CGFloat) -> Void) -> some View {
+        if #available(iOS 18.0, *) {
+            self.onScrollGeometryChange(for: CGFloat.self) { geometry in
+                geometry.contentOffset.y + geometry.contentInsets.top
+            } action: { _, scrolled in
+                action(scrolled)
+            }
+        } else {
+            self
+        }
     }
 }
