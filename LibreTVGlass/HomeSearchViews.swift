@@ -10,10 +10,9 @@ extension Sequence {
 
 // MARK: - 首页固定分类
 
-/// 首页固定分类：与源站分类按名称关键词匹配；
-/// 匹配不到时用分类名跨源关键词搜索兜底。
-/// 点细分类型后以细分词跨源关键词搜索（CMS 接口无题材参数，
-/// 关键词搜索是唯一可靠的跨源实现，部分源站会匹配类型/演员字段）。
+/// 首页固定分类：与源站分类表按名称匹配到分类 id 后精确拉取；
+/// 子类型同样优先匹配源站子分类 id（按资源类型），匹配不到才用
+/// 子类型词关键词搜索兜底并按类型字段过滤。
 struct FixedCategory: Identifiable {
     var name: String
     var keywords: [String]
@@ -53,14 +52,15 @@ struct HomeView: View {
     @State private var canLoadMore = true
     @State private var loadedKey: String? = nil
     @State private var generation = 0
-    @State private var headerVisible = true
-    @State private var lastScrollOffset: CGFloat = 0
+    @State private var headerCollapse: CGFloat = 0   // 0 展开 … 1 卷帘收起
     @State private var guideTopic: String? = nil
     @State private var showGuide = false
 
     var body: some View {
         ZStack {
             NatureBackground()
+            VStack(spacing: 0) {
+            homeHeader
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     if store.enabledSources.isEmpty {
@@ -92,7 +92,6 @@ struct HomeView: View {
                     }
                 }
                 .padding(CGFloat(settings.pagePadding))
-                .padding(.top, 58)
                 .padding(.bottom, 24)
                 .background(
                     GeometryReader { geo in
@@ -104,18 +103,11 @@ struct HomeView: View {
             }
             .coordinateSpace(name: "homeScroll")
             .onPreferenceChange(HomeScrollOffsetKey.self) { offset in
-                updateHeaderVisibility(offset: offset)
+                updateHeaderCollapse(offset: offset)
             }
             .scrollDismissesKeyboard(.interactively)
             .refreshable { await reload() }
-            // 顶部区域（标题 + 使用说明）：向下翻阅自动隐藏，上拉/回顶恢复
-            VStack(spacing: 0) {
-                homeHeader
-                Spacer()
             }
-            .opacity(headerVisible ? 1 : 0)
-            .offset(y: headerVisible ? 0 : -70)
-            .allowsHitTesting(headerVisible)
         }
         .toolbar(.hidden, for: .navigationBar)
         .navigationDestination(isPresented: $showGuide) {
@@ -128,57 +120,56 @@ struct HomeView: View {
         }
     }
 
-    /// 顶部栏：标题 + 使用说明玻璃按钮（点开原生菜单选主题）
+    /// 顶部栏：恢复 1.3.7 改动前的导航栏形态——居中标题（17pt 半粗，
+    /// 与系统 inline 导航标题一致）、使用说明在右侧；按钮保留 iOS 26
+    /// 液态玻璃按压形变。整栏高度随滚动卷帘收缩（见 updateHeaderCollapse）。
     private var homeHeader: some View {
-        HStack(spacing: 12) {
+        ZStack {
             Text("LibreTV Glass")
-                .font(.system(size: 19 * settings.fontScale, weight: .bold))
+                .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(.primary)
-            Spacer()
-            Menu {
-                ForEach(guideTopicTitles, id: \.self) { topic in
-                    Button(topic) {
-                        guideTopic = topic
+            HStack {
+                Spacer()
+                Menu {
+                    ForEach(guideTopicTitles, id: \.self) { topic in
+                        Button(topic) {
+                            guideTopic = topic
+                            showGuide = true
+                        }
+                    }
+                    Divider()
+                    Button("全部说明") {
+                        guideTopic = nil
                         showGuide = true
                     }
+                } label: {
+                    Image(systemName: "book")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(settings.accent)
+                        .frame(width: 36, height: 36)
+                        .liquidGlassCircle()
                 }
-                Divider()
-                Button("全部说明") {
-                    guideTopic = nil
-                    showGuide = true
-                }
-            } label: {
-                Image(systemName: "book")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(settings.accent)
-                    .frame(width: 42, height: 42)
-                    .liquidGlassCircle()
+                .accessibilityLabel("使用说明")
             }
-            .accessibilityLabel("使用说明")
+            .padding(.horizontal, 16)
         }
-        .padding(.horizontal, CGFloat(settings.pagePadding))
-        .padding(.vertical, 8)
-        .background(.ultraThinMaterial.opacity(0.55))
+        .frame(height: 44)
+        .offset(y: -44 * headerCollapse)
+        .frame(height: 44 * (1 - headerCollapse))
+        .clipped()
+        .background(.ultraThinMaterial.opacity(0.55 * (1 - headerCollapse)))
+        .allowsHitTesting(headerCollapse < 0.5)
     }
 
-    /// 向下翻阅隐藏顶部栏，上拉或回到顶部恢复，平滑过渡
-    private func updateHeaderVisibility(offset: CGFloat) {
-        let delta = offset - lastScrollOffset
-        lastScrollOffset = offset
-        let target: Bool
-        if offset > -50 {
-            target = true            // 接近顶部
-        } else if delta < -10 {
-            target = false           // 向下翻阅
-        } else if delta > 10 {
-            target = true            // 上拉回看
-        } else {
-            return
-        }
-        if target != headerVisible {
-            withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) {
-                headerVisible = target
-            }
+    /// 卷帘式自动隐藏：内容上翻超过约 30pt 后，顶部栏高度随滚动距离
+    /// 连续收缩、内容上移收起（不是透明度淡出）；滚回顶部自动展开。
+    /// 分类栏在滚动内容里，不参与隐藏。
+    private func updateHeaderCollapse(offset: CGFloat) {
+        // offset 为内容顶相对滚动区顶的位置，顶部时约 0，上翻为负
+        let scrolled = -offset
+        let progress = min(max((scrolled - 30) / 70, 0), 1)
+        if abs(progress - headerCollapse) > 0.001 {
+            headerCollapse = progress
         }
     }
 
@@ -381,6 +372,35 @@ struct HomeView: View {
         return hits.sorted { $0.name.count < $1.name.count }.first?.id
     }
 
+    /// 子类型在某源分类表里找精确匹配的分类 id：
+    /// 优先父分类就是当前大类、且名称等于/包含子类型的分类
+    /// （如电影下的「科幻片」），其次名称精确相等，再次名称包含且最短。
+    private func matchedSubtypeID(for source: MediaSource,
+                                  fixed: FixedCategory?,
+                                  subtype: String?) -> String? {
+        guard let subtype, !subtype.isEmpty else { return nil }
+        let cats = categoriesByAPI[source.apiURL] ?? []
+        let parentID = matchedCategoryID(for: source, fixed: fixed)
+        let hits = cats.filter { $0.name.contains(subtype) }
+        // 源站给了父级信息时只认当前大类下的子分类，
+        // 避免把电影的「剧情」误配给电视剧-剧情；没有就走类型过滤兜底
+        let hasParentInfo = cats.contains { !$0.parentID.isEmpty && $0.parentID != "0" }
+        if hasParentInfo, let parentID {
+            return hits.filter { $0.parentID == parentID }
+                .sorted { $0.name.count < $1.name.count }.first?.id
+        }
+        if let exact = hits.first(where: { $0.name == subtype }) {
+            return exact.id
+        }
+        // 无父级信息时只认「子类型/子类型片/子类型剧」这类名称，
+        // 避免把无关分类误配进来
+        let named = hits.filter {
+            $0.name == subtype + "片" || $0.name == subtype + "剧"
+                || $0.name.hasSuffix(subtype)
+        }
+        return named.sorted { $0.name.count < $1.name.count }.first?.id
+    }
+
     /// 首页聚合：单源超时压到 10 秒、只试 2 轮，坏源不拖住整页
     private var homeClient: CMSClient {
         CMSClient(timeout: min(settings.requestTimeout, 10), maxAttempts: 2)
@@ -423,16 +443,21 @@ struct HomeView: View {
         let fixed = fixedCategories.first { $0.name == selectedFixed }
         let subtype = selectedSubtype
         let matchedIDs = sources.map { matchedCategoryID(for: $0, fixed: fixed) }
+        let subtypeIDs = sources.map {
+            matchedSubtypeID(for: $0, fixed: fixed, subtype: subtype)
+        }
         var perSource: [[VideoItem]] = Array(repeating: [], count: sources.count)
         var firstError: String? = nil
         await withTaskGroup(of: (Int, [VideoItem], String?).self) { group in
             for (index, src) in sources.enumerated() {
                 let matchedID = matchedIDs[index]
+                let subtypeID = subtypeIDs[index]
                 group.addTask {
                     do {
                         let list = try await Self.fetchPage(
                             client: client, source: src, page: 1,
-                            fixed: fixed, subtype: subtype, matchedID: matchedID)
+                            fixed: fixed, subtype: subtype,
+                            matchedID: matchedID, subtypeID: subtypeID)
                         return (index, list, nil)
                     } catch {
                         return (index, [], "\(src.name)：\(error.localizedDescription)")
@@ -470,15 +495,20 @@ struct HomeView: View {
         let fixed = fixedCategories.first { $0.name == selectedFixed }
         let subtype = selectedSubtype
         let matchedIDs = sources.map { matchedCategoryID(for: $0, fixed: fixed) }
+        let subtypeIDs = sources.map {
+            matchedSubtypeID(for: $0, fixed: fixed, subtype: subtype)
+        }
         var fetched: [VideoItem] = []
         var succeeded = 0
         await withTaskGroup(of: [VideoItem]?.self) { group in
             for (index, src) in sources.enumerated() {
                 let matchedID = matchedIDs[index]
+                let subtypeID = subtypeIDs[index]
                 group.addTask {
                     try? await Self.fetchPage(
                         client: client, source: src, page: currentPage,
-                        fixed: fixed, subtype: subtype, matchedID: matchedID)
+                        fixed: fixed, subtype: subtype,
+                        matchedID: matchedID, subtypeID: subtypeID)
                 }
             }
             for await list in group {
@@ -499,14 +529,24 @@ struct HomeView: View {
         }
     }
 
-    /// 单源一页数据：细分类型走关键词搜索；固定分类优先用匹配到的源分类，
-    /// 匹配不到用分类名关键词搜索兜底；未选分类走最新更新。
+    /// 单源一页数据：子类型优先用源站子分类 id 精确拉取（按资源类型，
+    /// 如电影-科幻只出科幻类型）；源站没有对应子分类时才用子类型词
+    /// 关键词搜索兜底，且结果按 type_name / vod_class 类型字段过滤，
+    /// 标题带关键词但类型不对的不展示。固定分类同理优先分类 id。
     private static func fetchPage(client: CMSClient, source: MediaSource,
                                   page: Int, fixed: FixedCategory?,
                                   subtype: String?,
-                                  matchedID: String?) async throws -> [VideoItem] {
+                                  matchedID: String?,
+                                  subtypeID: String?) async throws -> [VideoItem] {
         if let subtype {
-            return try await client.search(source: source, keyword: subtype, page: page)
+            if let subtypeID {
+                return try await client.latest(source: source,
+                                               categoryID: subtypeID, page: page)
+            }
+            let hits = try await client.search(source: source, keyword: subtype, page: page)
+            return hits.filter {
+                $0.typeName.contains(subtype) || $0.className.contains(subtype)
+            }
         }
         if let fixed {
             if let matchedID {
@@ -694,8 +734,29 @@ struct SearchView: View {
         }
 
         guard generation == searchGeneration else { return }
-        // 全部返回后按源的原始顺序排列结果与报告
-        results = merge(sources.indices.compactMap { succeeded[$0] })
+        var merged = merge(sources.indices.compactMap { succeeded[$0] })
+        // 容错：结果太少（多半拼写有误，如「熊能出没」）时，
+        // 用去字/换序变体跨源重试，补回本该命中的片
+        if merged.count < 3 {
+            let variants = FuzzySearch.variants(of: trimmed)
+            if !variants.isEmpty {
+                var extra: [[VideoItem]] = []
+                await withTaskGroup(of: [VideoItem].self) { group in
+                    for source in sources {
+                        for variant in variants {
+                            group.addTask {
+                                (try? await client.search(source: source, keyword: variant)) ?? []
+                            }
+                        }
+                    }
+                    for await list in group { extra.append(list) }
+                }
+                guard generation == searchGeneration else { return }
+                merged = merge([merged] + extra)
+            }
+        }
+        // 按相关度排序：片名越贴近搜索词越靠前
+        results = FuzzySearch.ranked(merged, query: trimmed)
         report = sources.indices.map { index in
             succeeded[index].map { "\(sources[index].name) \($0.count) 条" } ?? "\(sources[index].name) 失败"
         }
@@ -707,6 +768,100 @@ struct SearchView: View {
     }
 }
 
+
+// MARK: - 搜索容错（拼写错误也能找到）
+
+/// 本地模糊匹配：变体重试（去一字/相邻换序）+ 相关度评分排序
+/// （精确包含、子序列、编辑距离、共同字）。纯本地计算。
+enum FuzzySearch {
+    /// 容错变体：逐个去掉一个字（多打字，如「熊能出没」→「熊出没」），
+    /// 再相邻两字换序（打反顺序）。最多 8 个，避免请求爆炸。
+    static func variants(of query: String) -> [String] {
+        let chars = Array(query)
+        guard chars.count >= 3 else { return [] }
+        var result: [String] = []
+        for index in chars.indices {
+            var copy = chars
+            copy.remove(at: index)
+            let variant = String(copy)
+            if !result.contains(variant) { result.append(variant) }
+        }
+        for index in 0..<(chars.count - 1) {
+            var copy = chars
+            copy.swapAt(index, index + 1)
+            let variant = String(copy)
+            if variant != query, !result.contains(variant) { result.append(variant) }
+        }
+        return Array(result.prefix(8))
+    }
+
+    /// 按相关度排序，分数相同保持原顺序（源顺序优先）
+    static func ranked(_ items: [VideoItem], query: String) -> [VideoItem] {
+        items.enumerated()
+            .map { (offset: $0.offset, item: $0.element,
+                    score: score(name: $0.element.name, query: query)) }
+            .sorted { $0.score != $1.score ? $0.score > $1.score : $0.offset < $1.offset }
+            .map { $0.item }
+    }
+
+    static func score(name: String, query: String) -> Double {
+        let n = normalized(name)
+        let q = normalized(query)
+        guard !n.isEmpty, !q.isEmpty else { return 0 }
+        if n == q { return 100 }
+        if n.contains(q) { return 80 + Double(q.count) / Double(n.count) * 10 }
+        if q.contains(n) { return 70 + Double(n.count) / Double(q.count) * 10 }
+        var value = 0.0
+        if isSubsequence(q, of: n) { value += 45 }
+        if isSubsequence(n, of: q) { value += 40 }
+        // 共同字占比（多重集交集）
+        var pool = Array(n)
+        var common = 0
+        for ch in q {
+            if let index = pool.firstIndex(of: ch) {
+                pool.remove(at: index)
+                common += 1
+            }
+        }
+        value += Double(common) / Double(max(q.count, 1)) * 30
+        // 编辑距离越小越贴近
+        let distance = editDistance(Array(n), Array(q))
+        value += max(0, 20 - Double(distance) * 6)
+        return value
+    }
+
+    private static func normalized(_ text: String) -> String {
+        text.lowercased().filter { !$0.isWhitespace && !$0.isPunctuation }
+    }
+
+    private static func isSubsequence(_ needle: String, of haystack: String) -> Bool {
+        var iterator = haystack.makeIterator()
+        for ch in needle {
+            var found = false
+            while let next = iterator.next() {
+                if next == ch { found = true; break }
+            }
+            if !found { return false }
+        }
+        return true
+    }
+
+    private static func editDistance(_ a: [Character], _ b: [Character]) -> Int {
+        if a.isEmpty { return b.count }
+        if b.isEmpty { return a.count }
+        var previous = Array(0...b.count)
+        for i in 1...a.count {
+            var current = [i] + Array(repeating: 0, count: b.count)
+            for j in 1...b.count {
+                current[j] = min(previous[j] + 1,
+                                 current[j - 1] + 1,
+                                 previous[j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1))
+            }
+            previous = current
+        }
+        return previous[b.count]
+    }
+}
 
 /// 首页滚动偏移（顶部栏自动隐藏用）
 private struct HomeScrollOffsetKey: PreferenceKey {

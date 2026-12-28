@@ -189,7 +189,7 @@ struct CMSClient {
         let response = try await request(source: source, queryItems: query)
         return (response.class ?? [])
             .filter { !$0.id.isEmpty && !$0.name.isEmpty }
-            .map { CategoryItem(id: $0.id, name: $0.name) }
+            .map { CategoryItem(id: $0.id, name: $0.name, parentID: $0.parentID) }
     }
 
     /// 测活：能拿到列表数据即视为可用

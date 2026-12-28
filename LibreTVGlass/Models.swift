@@ -37,6 +37,7 @@ struct VideoItem: Identifiable, Hashable {
     var year: String
     var area: String
     var typeName: String
+    var className: String = ""   // vod_class 题材标签（如 科幻,动作），子类型匹配用
     var actor: String
     var director: String
     var content: String
@@ -87,6 +88,7 @@ extension VideoItem {
 struct CategoryItem: Identifiable, Hashable {
     var id: String
     var name: String
+    var parentID: String = ""   // type_pid 父分类 id，子类型精确匹配用
 }
 
 // MARK: - 收藏 / 历史（本地持久化）
@@ -155,12 +157,15 @@ struct CMSClass: Decodable {
     var id: String
     var name: String
 
-    enum CodingKeys: String, CodingKey { case type_id, type_name }
+    var parentID: String
+
+    enum CodingKeys: String, CodingKey { case type_id, type_name, type_pid }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = c.text(.type_id)
         name = c.text(.type_name)
+        parentID = c.text(.type_pid)
     }
 }
 
@@ -172,6 +177,7 @@ struct CMSVideo: Decodable {
     var vod_year: String
     var vod_area: String
     var type_name: String
+    var vod_class: String
     var vod_actor: String
     var vod_director: String
     var vod_content: String
@@ -179,7 +185,7 @@ struct CMSVideo: Decodable {
     var vod_play_url: String
 
     enum CodingKeys: String, CodingKey {
-        case vod_id, vod_name, vod_pic, vod_remarks, vod_year, vod_area, type_name
+        case vod_id, vod_name, vod_pic, vod_remarks, vod_year, vod_area, type_name, vod_class
         case vod_actor, vod_director, vod_content, vod_play_from, vod_play_url
     }
 
@@ -192,6 +198,7 @@ struct CMSVideo: Decodable {
         vod_year = c.text(.vod_year)
         vod_area = c.text(.vod_area)
         type_name = c.text(.type_name)
+        vod_class = c.text(.vod_class)
         vod_actor = c.text(.vod_actor)
         vod_director = c.text(.vod_director)
         vod_content = c.text(.vod_content)
@@ -211,6 +218,7 @@ struct CMSVideo: Decodable {
             year: vod_year,
             area: vod_area,
             typeName: type_name,
+            className: vod_class,
             actor: vod_actor,
             director: vod_director,
             content: Self.stripHTML(vod_content),

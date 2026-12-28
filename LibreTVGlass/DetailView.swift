@@ -147,36 +147,33 @@ struct DetailView: View {
                 }
             }
             if let line = selectedLine {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4),
-                          spacing: 10) {
-                    ForEach(Array(line.episodes.enumerated()), id: \.offset) { index, episode in
-                        Button {
-                            playContext = PlayContext(item: item, line: line, episodeIndex: index)
-                        } label: {
-                            VStack(spacing: 3) {
-                                Text(episode.name)
-                                    .font(.system(size: 13 * settings.fontScale, weight: .medium))
-                                    .lineLimit(1)
-                                if PlaybackURLClassifier.isWebPage(episode.url) {
-                                    Text("网页页")
-                                        .font(.system(size: 10 * settings.fontScale))
-                                        .foregroundStyle(.orange)
-                                }
-                                if let entry = store.historyEntry(for: episode.url),
-                                   entry.progress > 0.02, entry.progress < 0.98 {
-                                    ProgressView(value: entry.progress)
-                                        .tint(settings.accent)
-                                        .scaleEffect(y: 0.6)
+                // 玻璃框 + 分隔线：全部选集在一个大玻璃框内，
+                // 每行 4 集，行间与列间用分隔线划分，不再是独立小卡片
+                VStack(spacing: 0) {
+                    let rows = episodeRows(line)
+                    ForEach(Array(rows.enumerated()), id: \.offset) { rowIndex, row in
+                        HStack(spacing: 0) {
+                            ForEach(Array(row.enumerated()), id: \.offset) { columnIndex, entry in
+                                episodeCell(line: line, index: entry.index,
+                                            episode: entry.episode)
+                                if columnIndex < 3 {
+                                    Divider()
                                 }
                             }
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 11)
-                            .padding(.horizontal, 4)
-                            .glassCard(interactive: true)
+                            // 最后一行不满 4 集时补齐空格，保持列宽一致
+                            if row.count < 4 {
+                                ForEach(row.count..<4, id: \.self) { _ in
+                                    Divider()
+                                    Color.clear.frame(maxWidth: .infinity)
+                                }
+                            }
                         }
-                        .buttonStyle(.plain)
+                        if rowIndex < rows.count - 1 {
+                            Divider()
+                        }
                     }
                 }
+                .glassCard()
             } else {
                 EmptyStateView(icon: "play.slash",
                                title: "暂无播放地址",
@@ -190,6 +187,42 @@ struct DetailView: View {
                 }
             }
         }
+    }
+
+    /// 选集按每行 4 集分行
+    private func episodeRows(_ line: PlayLine) -> [[(index: Int, episode: Episode)]] {
+        let entries = line.episodes.enumerated().map { (index: $0.offset, episode: $0.element) }
+        return stride(from: 0, to: entries.count, by: 4).map {
+            Array(entries[$0..<min($0 + 4, entries.count)])
+        }
+    }
+
+    private func episodeCell(line: PlayLine, index: Int, episode: Episode) -> some View {
+        Button {
+            playContext = PlayContext(item: item, line: line, episodeIndex: index)
+        } label: {
+            VStack(spacing: 3) {
+                Text(episode.name)
+                    .font(.system(size: 13 * settings.fontScale, weight: .medium))
+                    .lineLimit(1)
+                if PlaybackURLClassifier.isWebPage(episode.url) {
+                    Text("网页页")
+                        .font(.system(size: 10 * settings.fontScale))
+                        .foregroundStyle(.orange)
+                }
+                if let entry = store.historyEntry(for: episode.url),
+                   entry.progress > 0.02, entry.progress < 0.98 {
+                    ProgressView(value: entry.progress)
+                        .tint(settings.accent)
+                        .scaleEffect(y: 0.6)
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 46)
+            .padding(.vertical, 6)
+            .padding(.horizontal, 4)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private var introCard: some View {

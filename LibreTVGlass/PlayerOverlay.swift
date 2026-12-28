@@ -93,26 +93,14 @@ struct PlayerOverlay: View {
                         }
                     }
                     Spacer()
-                    if panel == .volume {
-                        // App 本身播放音量（player.volume），不是手机系统音量
-                        HStack(spacing: 10) {
-                            Image(systemName: "speaker.fill")
-                            Slider(value: Binding(
-                                get: { _ = volumeTick; return Double(player.volume) },
-                                set: { player.volume = Float($0); volumeTick += 1 }
-                            ), in: 0...1)
-                            .tint(accent)
-                            Image(systemName: "speaker.wave.3.fill")
-                            Text("\(Int(player.volume * 100))%")
-                                .font(.system(size: 12).monospacedDigit())
-                                .frame(width: 42)
+                    if panel != nil {
+                        HStack {
+                            Spacer()
+                            if panel == .volume { volumePanel }
+                            if panel == .quality { qualityPanel }
                         }
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .background(Capsule().fill(Color.black.opacity(0.55)))
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
                     }
-                    if panel == .quality { qualityRow }
                     progressRow
                 }
                 .padding(isFullscreen ? 16 : 8)
@@ -174,26 +162,64 @@ struct PlayerOverlay: View {
         }
     }
 
-    private var qualityRow: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
+    /// 音量竖向面板：竖排滑条（上大下小）+ 百分比，
+    /// App 本身播放音量（player.volume），不是手机系统音量
+    private var volumePanel: some View {
+        VStack(spacing: 8) {
+            Image(systemName: "speaker.wave.3.fill")
+            Slider(value: Binding(
+                get: { _ = volumeTick; return Double(player.volume) },
+                set: { player.volume = Float($0); volumeTick += 1 }
+            ), in: 0...1)
+            .tint(accent)
+            .frame(width: 100)
+            .rotationEffect(.degrees(-90))
+            .frame(width: 36, height: 110)
+            Image(systemName: "speaker.fill")
+            Text("\(Int(player.volume * 100))%")
+                .font(.system(size: 12).monospacedDigit())
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 12)
+        .background(RoundedRectangle(cornerRadius: 18, style: .continuous)
+            .fill(Color.black.opacity(0.55)))
+    }
+
+    /// 分辨率竖向列表：逐行排列，当前档高亮，超出高度可滚动
+    private var qualityPanel: some View {
+        ScrollView(.vertical, showsIndicators: false) {
+            VStack(spacing: 4) {
                 ForEach(QualityOption.allCases) { option in
                     Button {
                         onQuality(option)
                         panel = nil
                         scheduleHide()
                     } label: {
-                        Text(option.label)
-                            .font(.system(size: 12.5, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 7)
-                            .background(Capsule().fill(option == quality ? accent : Color.black.opacity(0.55)))
+                        HStack(spacing: 6) {
+                            if option == quality {
+                                Image(systemName: "checkmark")
+                                    .font(.system(size: 11, weight: .bold))
+                            }
+                            Text(option.label)
+                                .font(.system(size: 12.5, weight: .semibold))
+                        }
+                        .foregroundStyle(.white)
+                        .frame(minWidth: 76)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .background(Capsule().fill(option == quality
+                                                   ? accent
+                                                   : Color.white.opacity(0.14)))
                     }
                     .buttonStyle(.plain)
                 }
             }
+            .padding(8)
         }
+        .frame(maxHeight: 200)
+        .background(RoundedRectangle(cornerRadius: 18, style: .continuous)
+            .fill(Color.black.opacity(0.55)))
     }
 
     private func iconButton(_ name: String, size: CGFloat = 15,
@@ -212,7 +238,9 @@ struct PlayerOverlay: View {
     }
 
     private func toggle(_ target: Panel) {
-        panel = panel == target ? nil : target
+        withAnimation(.spring(response: 0.32, dampingFraction: 0.85)) {
+            panel = panel == target ? nil : target
+        }
     }
 
     private func seek(by delta: Double) {
