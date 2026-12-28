@@ -129,7 +129,7 @@ struct VersionDetailView: View {
 
     /// 本版特点（与 CHANGELOG 当前版本小节同步维护）
     private let features: [String] = [
-        "首页顶部尺寸微调：标题、使用说明玻璃圆与顶部高度按旧版截图实测比例缩小一档",
+        "首页顶部改回系统导航栏原样（液态玻璃系统渲染），上翻自动隐藏、回顶显示",
     ]
 
     var body: some View {

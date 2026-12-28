@@ -52,15 +52,13 @@ struct HomeView: View {
     @State private var canLoadMore = true
     @State private var loadedKey: String? = nil
     @State private var generation = 0
-    @State private var headerCollapse: CGFloat = 0   // 0 展开 … 1 卷帘收起
+    @State private var navBarHidden = false   // 上翻时系统导航栏自动隐藏
     @State private var guideTopic: String? = nil
     @State private var showGuide = false
 
     var body: some View {
         ZStack {
             NatureBackground()
-            VStack(spacing: 0) {
-            homeHeader
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     if store.enabledSources.isEmpty {
@@ -95,34 +93,19 @@ struct HomeView: View {
                 .padding(.bottom, 24)
             }
             .homeScrollTracking { scrolled in
-                updateHeaderCollapse(scrolled: scrolled)
+                updateNavBarVisibility(scrolled: scrolled)
             }
             .scrollDismissesKeyboard(.interactively)
             .refreshable { await reload() }
-            }
         }
-        .toolbar(.hidden, for: .navigationBar)
-        .navigationDestination(isPresented: $showGuide) {
-            GuideView(initialNode: guideTopic)
-        }
-        .task(id: reloadKey) {
-            // 从详情页返回、切换标签时保留列表和翻页位置
-            if loadedKey == reloadKey, !items.isEmpty { return }
-            await reload()
-        }
-    }
-
-    /// 顶部栏：按旧版真机截图实测比例（440pt 屏宽）——居中标题
-    /// （24pt 半粗）、右上角玻璃圆使用说明（54pt，图标 26pt），标题行下方留空白再接
-    /// 分类栏；按钮保留 iOS 26 液态玻璃按压形变。整栏高度随滚动
-    /// 卷帘收缩（见 updateHeaderCollapse）。
-    private var homeHeader: some View {
-        ZStack {
-            Text("LibreTV Glass")
-                .font(.system(size: 24, weight: .semibold))
-                .foregroundStyle(.primary)
-            HStack {
-                Spacer()
+        .navigationTitle("LibreTV Glass")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
+        .toolbar(navBarHidden ? .hidden : .visible, for: .navigationBar)
+        .animation(.easeInOut(duration: 0.25), value: navBarHidden)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     ForEach(guideTopicTitles, id: \.self) { topic in
                         Button(topic) {
@@ -137,31 +120,28 @@ struct HomeView: View {
                     }
                 } label: {
                     Image(systemName: "book")
-                        .font(.system(size: 26, weight: .semibold))
-                        .foregroundStyle(settings.accent)
-                        .frame(width: 54, height: 54)
-                        .liquidGlassCircle()
                 }
                 .accessibilityLabel("使用说明")
             }
-            .padding(.horizontal, 20)
         }
-        .frame(height: 104)
-        .offset(y: -104 * headerCollapse)
-        .frame(height: 104 * (1 - headerCollapse))
-        .clipped()
-        .background(.ultraThinMaterial.opacity(0.55 * (1 - headerCollapse)))
-        .allowsHitTesting(headerCollapse < 0.5)
+        .navigationDestination(isPresented: $showGuide) {
+            GuideView(initialNode: guideTopic)
+        }
+        .task(id: reloadKey) {
+            // 从详情页返回、切换标签时保留列表和翻页位置
+            if loadedKey == reloadKey, !items.isEmpty { return }
+            await reload()
+        }
     }
 
-    /// 卷帘式自动隐藏：内容上翻超过约 30pt 后，顶部栏高度随滚动距离
-    /// 连续收缩、内容上移收起（不是透明度淡出）；滚回顶部自动展开。
+    /// 系统导航栏自动隐藏：内容上翻超过约 60pt 后整栏隐藏，
+    /// 滚回顶部（约 20pt 内）重新显示，带迟滞防抖；
     /// 分类栏在滚动内容里，不参与隐藏。
-    private func updateHeaderCollapse(scrolled: CGFloat) {
-        // scrolled 为已上翻距离，顶部时约 0，上翻增大
-        let progress = min(max((scrolled - 30) / 70, 0), 1)
-        if abs(progress - headerCollapse) > 0.001 {
-            headerCollapse = progress
+    private func updateNavBarVisibility(scrolled: CGFloat) {
+        if scrolled > 60, !navBarHidden {
+            navBarHidden = true
+        } else if scrolled < 20, navBarHidden {
+            navBarHidden = false
         }
     }
 
@@ -856,11 +836,11 @@ enum FuzzySearch {
 }
 
 extension View {
-    /// 首页滚动距离监听（顶部栏卷帘隐藏用）。iOS 18+ 用系统
+    /// 首页滚动距离监听（导航栏自动隐藏用）。iOS 18+ 用系统
     /// onScrollGeometryChange 直接读 contentOffset，可靠跟手；
-    /// 旧系统不监听（顶部栏保持展开）。
+    /// 旧系统不监听（导航栏保持显示）。
     /// 旧实现用 GeometryReader + PreferenceKey 在命名坐标系里量
-    /// 内容位置，真机上偏移值不更新，卷帘从不触发，故弃用。
+    /// 内容位置，真机上偏移值不更新，从不触发，故弃用。
     @ViewBuilder
     func homeScrollTracking(_ action: @escaping (CGFloat) -> Void) -> some View {
         if #available(iOS 18.0, *) {
