@@ -112,14 +112,14 @@ struct HomeView: View {
         }
     }
 
-    /// 顶部栏：按旧版真机截图比例——居中大标题（28pt 半粗）、右上角
-    /// 大玻璃圆使用说明（64pt，图标 30pt），标题行下方留较大空白再接
+    /// 顶部栏：按旧版真机截图实测比例（440pt 屏宽）——居中标题
+    /// （24pt 半粗）、右上角玻璃圆使用说明（54pt，图标 26pt），标题行下方留空白再接
     /// 分类栏；按钮保留 iOS 26 液态玻璃按压形变。整栏高度随滚动
     /// 卷帘收缩（见 updateHeaderCollapse）。
     private var homeHeader: some View {
         ZStack {
             Text("LibreTV Glass")
-                .font(.system(size: 28, weight: .semibold))
+                .font(.system(size: 24, weight: .semibold))
                 .foregroundStyle(.primary)
             HStack {
                 Spacer()
@@ -137,18 +137,18 @@ struct HomeView: View {
                     }
                 } label: {
                     Image(systemName: "book")
-                        .font(.system(size: 30, weight: .semibold))
+                        .font(.system(size: 26, weight: .semibold))
                         .foregroundStyle(settings.accent)
-                        .frame(width: 64, height: 64)
+                        .frame(width: 54, height: 54)
                         .liquidGlassCircle()
                 }
                 .accessibilityLabel("使用说明")
             }
             .padding(.horizontal, 20)
         }
-        .frame(height: 118)
-        .offset(y: -118 * headerCollapse)
-        .frame(height: 118 * (1 - headerCollapse))
+        .frame(height: 104)
+        .offset(y: -104 * headerCollapse)
+        .frame(height: 104 * (1 - headerCollapse))
         .clipped()
         .background(.ultraThinMaterial.opacity(0.55 * (1 - headerCollapse)))
         .allowsHitTesting(headerCollapse < 0.5)

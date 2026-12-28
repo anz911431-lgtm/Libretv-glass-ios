@@ -129,8 +129,7 @@ struct VersionDetailView: View {
 
     /// 本版特点（与 CHANGELOG 当前版本小节同步维护）
     private let features: [String] = [
-        "首页顶部恢复旧版比例：大标题、右上角大玻璃圆使用说明、标题下方留白",
-        "修复顶部区域上翻不收起：卷帘式收缩恢复生效，滚回顶部展开",
+        "首页顶部尺寸微调：标题、使用说明玻璃圆与顶部高度按旧版截图实测比例缩小一档",
     ]
 
     var body: some View {
