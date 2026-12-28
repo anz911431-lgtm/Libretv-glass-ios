@@ -37,11 +37,11 @@ enum AppTab: String, CaseIterable, Identifiable {
     }
     var icon: String {
         switch self {
-        case .home: return "house.fill"
+        case .home: return "house"
         case .search: return "magnifyingglass"
-        case .favorites: return "heart.fill"
+        case .favorites: return "heart"
         case .history: return "clock.arrow.circlepath"
-        case .mine: return "person.crop.circle.fill"
+        case .mine: return "person.crop.circle"
         }
     }
 }

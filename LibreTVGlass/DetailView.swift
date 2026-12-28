@@ -22,10 +22,11 @@ struct DetailView: View {
                     if item.lines.count > 1 {
                         linePicker
                     }
-                    episodeSection
+                    // 简介紧跟播放线路，选集放最下方
                     if !item.content.isEmpty {
                         introCard
                     }
+                    episodeSection
                 }
                 .padding(16)
                 .padding(.bottom, 30)
@@ -146,7 +147,12 @@ struct DetailView: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            if let line = selectedLine {
+            if let line = selectedLine, line.episodes.count == 1 {
+                // 只有一集：不画分隔线，只留高度合适的玻璃框
+                episodeCell(line: line, index: 0, episode: line.episodes[0])
+                    .frame(minHeight: 52)
+                    .glassCard()
+            } else if let line = selectedLine {
                 // 玻璃框 + 分隔线：全部选集在一个大玻璃框内，
                 // 每行 4 集，行间与列间用分隔线划分，不再是独立小卡片
                 VStack(spacing: 0) {

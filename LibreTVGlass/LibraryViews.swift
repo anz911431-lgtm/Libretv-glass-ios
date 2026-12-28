@@ -304,11 +304,7 @@ struct HistoryView: View {
                     } else {
                         LibraryArrangeBar(layout: $settings.historyLayout,
                                           sort: $settings.historySort)
-                        if settings.historyLayout == .grid {
-                            gridContent
-                        } else {
-                            listContent
-                        }
+                        // 清空入口紧跟排列选项之后、历史玻璃框上方
                         Button(role: .destructive) {
                             showClearConfirm = true
                         } label: {
@@ -316,7 +312,11 @@ struct HistoryView: View {
                                 .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(GlassButtonStyle())
-                        .padding(.top, 6)
+                        if settings.historyLayout == .grid {
+                            gridContent
+                        } else {
+                            listContent
+                        }
                     }
                 }
                 .padding(16)

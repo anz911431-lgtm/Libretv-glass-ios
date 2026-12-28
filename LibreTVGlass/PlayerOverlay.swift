@@ -87,19 +87,28 @@ struct PlayerOverlay: View {
                 centerButtons
                 VStack(spacing: 8) {
                     if isFullscreen {
+                        // 退出全屏返回箭头（左上角），点击平滑旋转退出
                         HStack {
+                            iconButton("chevron.left", size: 19) { onFullscreen() }
+                                .background(Circle().fill(Color.black.opacity(0.35)))
                             Spacer()
-                            iconButton("xmark") { onFullscreen() }
                         }
                     }
                     Spacer()
                     if panel != nil {
+                        // 面板从各自按钮正上方引出：音量键在右数第三、
+                        // 分辨率键右数第二，按按钮位置向左偏移对齐
                         HStack {
                             Spacer()
-                            if panel == .volume { volumePanel }
-                            if panel == .quality { qualityPanel }
+                            Group {
+                                if panel == .volume { volumePanel }
+                                if panel == .quality { qualityPanel }
+                            }
+                            .offset(x: panel == .volume ? -76 : -38)
                         }
-                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                        .transition(.scale(scale: 0.85, anchor: .bottom)
+                            .combined(with: .opacity)
+                            .combined(with: .move(edge: .bottom)))
                     }
                     progressRow
                 }
@@ -137,9 +146,9 @@ struct PlayerOverlay: View {
             HStack(spacing: 8) {
                 Text(timeText(current))
                 if duration > 0 {
-                    Slider(value: Binding(get: { min(current, duration) },
-                                          set: { scrubbing = $0 }),
-                           in: 0...duration) { editing in
+                    PlayerGlassSlider(value: Binding(get: { min(current, duration) },
+                                                     set: { scrubbing = $0 }),
+                                      range: 0...duration, accent: accent) { editing in
                         if editing {
                             hideTask?.cancel()
                             scrubbing = current
@@ -147,7 +156,6 @@ struct PlayerOverlay: View {
                             finishScrub()
                         }
                     }
-                    .tint(accent)
                     Text(timeText(duration))
                 } else {
                     Spacer()
@@ -167,13 +175,10 @@ struct PlayerOverlay: View {
     private var volumePanel: some View {
         VStack(spacing: 8) {
             Image(systemName: "speaker.wave.3.fill")
-            Slider(value: Binding(
+            PlayerGlassSlider(value: Binding(
                 get: { _ = volumeTick; return Double(player.volume) },
                 set: { player.volume = Float($0); volumeTick += 1 }
-            ), in: 0...1)
-            .tint(accent)
-            .frame(width: 100)
-            .rotationEffect(.degrees(-90))
+            ), range: 0...1, accent: accent, vertical: true)
             .frame(width: 36, height: 110)
             Image(systemName: "speaker.fill")
             Text("\(Int(player.volume * 100))%")
@@ -332,3 +337,76 @@ struct PlayerOverlay: View {
     }
 }
 
+
+
+/// 播放器统一玻璃滑块：进度条与音量条共用同一扁平椭圆滑块头
+/// （24×15 玻璃胶囊 + 白边 + 投影）、同一轨道粗细与填充色，样式协调。
+/// vertical 时竖向滑动（上大下小），滑块头形状保持一致。
+struct PlayerGlassSlider: View {
+    @Binding var value: Double
+    var range: ClosedRange<Double>
+    var accent: Color
+    var vertical: Bool = false
+    var onEditingChanged: (Bool) -> Void = { _ in }
+
+    @State private var dragging = false
+
+    private var fraction: Double {
+        let span = range.upperBound - range.lowerBound
+        guard span > 0 else { return 0 }
+        return min(max((value - range.lowerBound) / span, 0), 1)
+    }
+
+    private var thumb: some View {
+        Capsule()
+            .fill(.ultraThinMaterial)
+            .overlay(Capsule().fill(
+                RadialGradient(colors: [Color.white.opacity(0.95), Color.white.opacity(0.25)],
+                               center: UnitPoint(x: 0.35, y: 0.3),
+                               startRadius: 1, endRadius: 16)))
+            .overlay(Capsule().stroke(Color.white.opacity(0.9), lineWidth: 1))
+            .shadow(color: Color.black.opacity(0.3), radius: dragging ? 7 : 4, x: 0, y: 2)
+            .frame(width: dragging ? 28 : 24, height: dragging ? 17 : 15)
+            .animation(.spring(response: 0.3, dampingFraction: 0.75), value: dragging)
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            let length = vertical ? geo.size.height : geo.size.width
+            let thumbLength: CGFloat = vertical ? 15 : 24
+            let travel = max(length - thumbLength, 1)
+            ZStack(alignment: vertical ? .bottom : .leading) {
+                Capsule().fill(Color.white.opacity(0.28))
+                    .frame(width: vertical ? 4 : nil, height: vertical ? nil : 4)
+                Capsule().fill(accent)
+                    .frame(width: vertical ? 4 : thumbLength / 2 + travel * fraction,
+                           height: vertical ? thumbLength / 2 + travel * fraction : 4)
+                thumb
+                    .offset(x: vertical ? 0 : travel * fraction,
+                            y: vertical ? -travel * fraction : 0)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity,
+                           alignment: vertical ? .bottom : .leading)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { gesture in
+                        if !dragging { onEditingChanged(true) }
+                        dragging = true
+                        let pos = vertical
+                            ? length - gesture.location.y
+                            : gesture.location.x
+                        let ratio = min(max((pos - thumbLength / 2) / travel, 0), 1)
+                        value = range.lowerBound
+                            + ratio * (range.upperBound - range.lowerBound)
+                    }
+                    .onEnded { _ in
+                        dragging = false
+                        onEditingChanged(false)
+                    }
+            )
+        }
+        .frame(height: vertical ? nil : 28)
+    }
+}

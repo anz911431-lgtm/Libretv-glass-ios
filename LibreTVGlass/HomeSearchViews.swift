@@ -767,13 +767,78 @@ enum FuzzySearch {
         return Array(result.prefix(8))
     }
 
-    /// 按相关度排序，分数相同保持原顺序（源顺序优先）
+    /// 按相关度排序并去重合并：同名（+同年份）不同源只保留一条，
+    /// 优先保留信息更全（有海报/简介/线路多）的那条；出现源数越多
+    /// 说明越热门，额外加权。分数相同保持原顺序（源顺序优先）。
     static func ranked(_ items: [VideoItem], query: String) -> [VideoItem] {
-        items.enumerated()
-            .map { (offset: $0.offset, item: $0.element,
-                    score: score(name: $0.element.name, query: query)) }
+        var best: [String: (offset: Int, item: VideoItem, count: Int)] = [:]
+        var order: [String] = []
+        for (offset, item) in items.enumerated() {
+            let key = normalized(item.name) + "|" + item.year
+            if let existing = best[key] {
+                let richer = richness(item) > richness(existing.item)
+                best[key] = (offset: existing.offset,
+                             item: richer ? item : existing.item,
+                             count: existing.count + 1)
+            } else {
+                best[key] = (offset, item, 1)
+                order.append(key)
+            }
+        }
+        return order.compactMap { best[$0] }
+            .map { (offset: $0.offset, item: $0.item,
+                    score: score(item: $0.item, query: query)
+                        + Double(min($0.count - 1, 5)) * 2) }
             .sorted { $0.score != $1.score ? $0.score > $1.score : $0.offset < $1.offset }
             .map { $0.item }
+    }
+
+    private static func richness(_ item: VideoItem) -> Int {
+        (item.posterURL.isEmpty ? 0 : 2) + (item.content.isEmpty ? 0 : 1)
+            + (item.actor.isEmpty ? 0 : 1) + min(item.lines.count, 3)
+    }
+
+    /// 综合评分：标题权重最高，其次主演/导演、类型/年份命中；
+    /// 拼音全拼与首字母、同音字（拼音相同）都算命中。
+    static func score(item: VideoItem, query: String) -> Double {
+        var value = score(name: item.name, query: query)
+        let q = normalized(query)
+        // 拼音容错：搜拼音/首字母（如 xcm）或同音错字（熊出没→雄出没）
+        let namePinyin = pinyin(of: item.name)
+        let queryPinyin = pinyin(of: query)
+        if !queryPinyin.full.isEmpty {
+            if namePinyin.full == queryPinyin.full { value = max(value, 88) }
+            else if namePinyin.full.contains(queryPinyin.full) { value = max(value, 72) }
+            else if namePinyin.initials == queryPinyin.full
+                        || namePinyin.initials.hasPrefix(queryPinyin.full) {
+                value = max(value, 66)
+            }
+        }
+        // 字段加权：搜演员/导演/年份/类型也能把对的片顶上来
+        if !q.isEmpty {
+            if normalized(item.actor).contains(q) { value += 18 }
+            if normalized(item.director).contains(q) { value += 14 }
+            if item.year == query.trimmingCharacters(in: .whitespaces) { value += 12 }
+            if normalized(item.typeName).contains(q)
+                || normalized(item.className).contains(q) { value += 10 }
+            if normalized(item.area).contains(q) { value += 5 }
+        }
+        // 有海报、年份新的略靠前（同分时的品质感排序）
+        if !item.posterURL.isEmpty { value += 1 }
+        if let year = Int(item.year), year >= 2020 { value += 1 }
+        return value
+    }
+
+    /// 汉字转拼音（无声调）：全拼连写 + 首字母串。用系统 CFStringTransform，
+    /// 纯本地、无词库依赖；同音字拼音相同，天然容错。
+    static func pinyin(of text: String) -> (full: String, initials: String) {
+        let mutable = NSMutableString(string: text)
+        CFStringTransform(mutable, nil, kCFStringTransformToLatin, false)
+        CFStringTransform(mutable, nil, kCFStringTransformStripDiacritics, false)
+        let syllables = (mutable as String).lowercased()
+            .split(whereSeparator: { !$0.isLetter })
+            .map(String.init)
+        return (syllables.joined(), syllables.compactMap { $0.first }.map(String.init).joined())
     }
 
     static func score(name: String, query: String) -> Double {

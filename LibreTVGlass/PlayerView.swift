@@ -96,6 +96,9 @@ struct PlayerView: View {
     @State private var userPaused = false
     @State private var originalBrightness: CGFloat? = nil
     @State private var fullscreenAppeared = false
+    /// 全屏旋转过渡角度：进入时从 -90° 平滑转正，退出时转回再关闭
+    @State private var fullscreenRotation: Double = -90
+    @State private var exitingFullscreen = false
     @State private var portraitLockedFullscreen = false
 
     private let rates: [Double] = [0.75, 1.0, 1.25, 1.5, 2.0, 3.0]
@@ -156,20 +159,29 @@ struct PlayerView: View {
                             .foregroundStyle(.white)
                     }
                 }
+                // 平滑旋转过渡：画面转正进入全屏，不突然拉伸
+                .rotationEffect(.degrees(fullscreenRotation))
                 .scaleEffect(fullscreenAppeared ? 1 : 0.92)
                 .opacity(fullscreenAppeared ? 1 : 0)
             }
             .statusBarHidden(true)
             .onAppear {
-                withAnimation(.spring(response: 0.45, dampingFraction: 0.88)) {
+                fullscreenRotation = -90
+                withAnimation(.easeInOut(duration: 0.5)) {
+                    fullscreenRotation = 0
                     fullscreenAppeared = true
                 }
                 detectPortraitLock()
             }
-            .onDisappear { fullscreenAppeared = false }
+            .onDisappear {
+                fullscreenAppeared = false
+                fullscreenRotation = -90
+                exitingFullscreen = false
+            }
         }
         .onChange(of: loadError) { _, error in
             if error != nil, isFullscreen {
+                exitingFullscreen = false
                 isFullscreen = false
                 portraitLockedFullscreen = false
                 setLandscape(false)
@@ -305,11 +317,24 @@ struct PlayerView: View {
     }
 
     private func toggleFullscreen() {
-        withAnimation(.spring(response: 0.45, dampingFraction: 0.88)) {
-            isFullscreen.toggle()
+        if isFullscreen {
+            // 退出：先平滑旋转回竖屏角度，再关闭全屏回原播放界面
+            guard !exitingFullscreen else { return }
+            exitingFullscreen = true
+            setLandscape(false)
+            withAnimation(.easeInOut(duration: 0.45)) {
+                fullscreenRotation = 90
+                fullscreenAppeared = false
+            }
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 460_000_000)
+                isFullscreen = false
+                portraitLockedFullscreen = false
+            }
+        } else {
+            isFullscreen = true
+            setLandscape(true)
         }
-        if !isFullscreen { portraitLockedFullscreen = false }
-        setLandscape(isFullscreen)
     }
 
     /// iOS 无公开 API 读取「屏幕自动锁定」开关，只能推断：

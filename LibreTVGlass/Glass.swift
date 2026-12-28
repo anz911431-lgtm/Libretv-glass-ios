@@ -178,8 +178,10 @@ struct GlassSlider: View {
     var body: some View {
         GeometryReader { geo in
             let width = geo.size.width
-            let thumbSize: CGFloat = dragging ? 34 : 28
-            let travel = max(width - thumbSize, 1)
+            // 扁平椭圆形滑块头（宽 > 高），拖动时略放大
+            let thumbWidth: CGFloat = dragging ? 44 : 38
+            let thumbHeight: CGFloat = dragging ? 28 : 24
+            let travel = max(width - thumbWidth, 1)
             ZStack(alignment: .leading) {
                 // 轨道
                 Capsule()
@@ -190,22 +192,22 @@ struct GlassSlider: View {
                 Capsule()
                     .fill(LinearGradient(colors: [settings.accent.opacity(0.75), settings.accent],
                                          startPoint: .leading, endPoint: .trailing))
-                    .frame(width: thumbSize / 2 + travel * fraction, height: 10)
+                    .frame(width: thumbWidth / 2 + travel * fraction, height: 10)
                 // 玻璃滑块头：折射高光 + 边缘光
-                Circle()
+                Capsule()
                     .fill(.ultraThinMaterial)
                     .overlay(
-                        Circle().fill(
+                        Capsule().fill(
                             RadialGradient(
                                 colors: [Color.white.opacity(0.95), Color.white.opacity(0.15),
                                          settings.accent.opacity(0.20)],
                                 center: UnitPoint(x: 0.32, y: 0.28),
-                                startRadius: 1, endRadius: thumbSize * 0.75)
+                                startRadius: 1, endRadius: thumbWidth * 0.75)
                         )
                     )
-                    .overlay(Circle().stroke(Color.white.opacity(0.85), lineWidth: 1))
+                    .overlay(Capsule().stroke(Color.white.opacity(0.85), lineWidth: 1))
                     .shadow(color: Color.black.opacity(0.22), radius: dragging ? 10 : 5, x: 0, y: 3)
-                    .frame(width: thumbSize, height: thumbSize)
+                    .frame(width: thumbWidth, height: thumbHeight)
                     .offset(x: travel * fraction)
                     .animation(.spring(response: 0.32, dampingFraction: 0.72), value: dragging)
             }
@@ -215,7 +217,7 @@ struct GlassSlider: View {
                 DragGesture(minimumDistance: 0)
                     .onChanged { gesture in
                         dragging = true
-                        let ratio = min(max((gesture.location.x - thumbSize / 2) / travel, 0), 1)
+                        let ratio = min(max((gesture.location.x - thumbWidth / 2) / travel, 0), 1)
                         var newValue = range.lowerBound + ratio * (range.upperBound - range.lowerBound)
                         if let step, step > 0 {
                             newValue = (newValue / step).rounded() * step

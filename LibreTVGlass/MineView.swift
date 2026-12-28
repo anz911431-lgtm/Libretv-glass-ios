@@ -41,7 +41,6 @@ struct MineView: View {
             NatureBackground()
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    statsCard
                     // 整体大框式：全部入口在一个大玻璃卡内，Divider 分隔
                     VStack(spacing: 0) {
                         NavigationLink {
@@ -74,6 +73,8 @@ struct MineView: View {
                     }
                     .padding(.vertical, 4)
                     .glassCard()
+
+                    statsCard
 
                     Text("LibreTV Glass · 本地收藏与历史只保存在你的手机上。本 App 不内置任何影视源，请只添加你有权使用的接口。")
                         .font(.system(size: 12 * settings.fontScale))
@@ -129,7 +130,11 @@ struct VersionDetailView: View {
 
     /// 本版特点（与 CHANGELOG 当前版本小节同步维护）
     private let features: [String] = [
-        "首页顶部改回系统导航栏原样（液态玻璃系统渲染），上翻自动隐藏、回顶显示",
+        "历史清空入口上移，详情简介与选集换位，单集选集无分隔线",
+        "音量/分辨率面板从按钮正上方引出，进度与音量滑块统一样式",
+        "底栏图标统一空心描边，「我的」统计框与入口框换位",
+        "搜索支持拼音/首字母/同音字容错与多字段加权，同名去重合并",
+        "设置滑块头改扁平椭圆；全屏平滑旋转进出，左上角返回箭头",
     ]
 
     var body: some View {
