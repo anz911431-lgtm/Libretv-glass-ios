@@ -50,6 +50,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
 /// 单个参数总类的调节页（极度自定义，全部实时生效并持久化）
 struct SettingsView: View {
     @EnvironmentObject private var settings: SettingsStore
+    @EnvironmentObject private var tuning: TuningStore
     var section: SettingsSection
     @State private var showResetConfirm = false
     @State private var backupText = ""
@@ -386,16 +387,16 @@ struct SettingsView: View {
     /// 参数总类内容容器：大玻璃框承载，进入页面直接调节（无折叠）
     private func sectionCard<Content: View>(title: String,
                                             @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: tuning.v("settingsSectionSpacing")) {
             content()
         }
-        .padding(18)
+        .padding(tuning.v("settingsCardPadding"))
         .frame(maxWidth: .infinity, alignment: .leading)
         .glassCard()
     }
 
     private func rowLabel(_ text: String) -> some View {
-        Text(text).font(.system(size: 14.5 * settings.fontScale))
+        Text(text).font(.system(size: tuning.v("settingsRowTitleSize") * settings.fontScale))
     }
 
     private func sliderRow(title: String, valueText: String,
@@ -403,7 +404,7 @@ struct SettingsView: View {
                            range: ClosedRange<Double>, step: Double) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text(title).font(.system(size: 14.5 * settings.fontScale))
+                Text(title).font(.system(size: tuning.v("settingsRowTitleSize") * settings.fontScale))
                 Spacer()
                 Text(valueText)
                     .font(.system(size: 13.5 * settings.fontScale))
@@ -417,9 +418,9 @@ struct SettingsView: View {
                            isOn: Binding<Bool>) -> some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.system(size: 14.5 * settings.fontScale))
+                Text(title).font(.system(size: tuning.v("settingsRowTitleSize") * settings.fontScale))
                 Text(subtitle)
-                    .font(.system(size: 12 * settings.fontScale))
+                    .font(.system(size: tuning.v("settingsRowSubSize") * settings.fontScale))
                     .foregroundStyle(.secondary)
             }
             Spacer()
@@ -432,6 +433,7 @@ struct SettingsView: View {
 
 struct SettingsHubView: View {
     @EnvironmentObject private var settings: SettingsStore
+    @EnvironmentObject private var tuning: TuningStore
     @State private var searchText = ""
 
     private var visibleSections: [SettingsSection] {
@@ -450,7 +452,7 @@ struct SettingsHubView: View {
         ZStack {
             NatureBackground()
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: tuning.v("settingsHubSpacing")) {
                     searchBar
                     VStack(spacing: 0) {
                         ForEach(Array(visibleSections.enumerated()), id: \.element.id) { index, section in

@@ -5,6 +5,7 @@ import UIKit
 /// 视频画面上的控制层：单击显示/隐藏，双击切换全屏，播放中 3 秒自动隐藏。
 /// 内嵌播放页与全屏共用。
 struct PlayerOverlay: View {
+    @EnvironmentObject private var tuning: TuningStore
     var player: AVPlayer
     var isPlaying: Bool
     var isFullscreen: Bool
@@ -38,7 +39,7 @@ struct PlayerOverlay: View {
     var body: some View {
         ZStack {
             // 手势层：垫在按钮下面
-            Color.black.opacity(visible ? 0.25 : 0.001)
+            Color.black.opacity(visible ? tuning.d("overlayDimOpacity") : 0.001)
                 .contentShape(Rectangle())
                 .onTapGesture(count: 2) { onFullscreen() }
                 .onTapGesture {
@@ -49,14 +50,14 @@ struct PlayerOverlay: View {
                 // 滑动调节：位移超过 28pt 且方向占优（1.4 倍）才触发，
                 // 手指轻碰/手滑不改音量亮度；与单击、双击、长按并行不冲突
                 .simultaneousGesture(
-                    DragGesture(minimumDistance: 28)
+                    DragGesture(minimumDistance: tuning.v("dragThreshold"))
                         .onChanged { value in handleDrag(value) }
                         .onEnded { _ in
                             dragAxis = nil
                             scheduleHUDHide()
                         }
                 )
-                .onLongPressGesture(minimumDuration: 0.45, perform: {
+                .onLongPressGesture(minimumDuration: tuning.d("longPressDuration"), perform: {
                     guard isPlaying else { return }
                     boosting = true
                     onBoost(true)
@@ -70,15 +71,15 @@ struct PlayerOverlay: View {
             if let hudIcon {
                 VStack(spacing: 6) {
                     Image(systemName: hudIcon)
-                        .font(.system(size: 22, weight: .semibold))
+                        .font(.system(size: tuning.v("hudIconSize"), weight: .semibold))
                     Text(hudText)
-                        .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                        .font(.system(size: tuning.v("hudFontSize"), weight: .semibold).monospacedDigit())
                 }
                 .foregroundStyle(.white)
-                .padding(.horizontal, 18)
-                .padding(.vertical, 14)
-                .background(RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(Color.black.opacity(0.55)))
+                .padding(.horizontal, tuning.v("hudPadH"))
+                .padding(.vertical, tuning.v("hudPadV"))
+                .background(RoundedRectangle(cornerRadius: tuning.v("hudRadius"), style: .continuous)
+                    .fill(Color.black.opacity(tuning.d("hudBgOpacity"))))
                 .allowsHitTesting(false)
                 .transition(.opacity.combined(with: .scale(scale: 0.92)))
             }
@@ -89,7 +90,7 @@ struct PlayerOverlay: View {
                     if isFullscreen {
                         // 退出全屏返回箭头（左上角），点击平滑旋转退出
                         HStack {
-                            iconButton("chevron.left", size: 19) { onFullscreen() }
+                            iconButton("chevron.left", size: tuning.v("backIconSize")) { onFullscreen() }
                                 .background(Circle().fill(Color.black.opacity(0.35)))
                             Spacer()
                         }
@@ -112,7 +113,7 @@ struct PlayerOverlay: View {
                     }
                     progressRow
                 }
-                .padding(isFullscreen ? 16 : 8)
+                .padding(isFullscreen ? tuning.v("overlayPadFullscreen") : tuning.v("overlayPadInline"))
             }
         }
         .onAppear { scheduleHide() }
@@ -127,12 +128,12 @@ struct PlayerOverlay: View {
     }
 
     private var centerButtons: some View {
-        HStack(spacing: 34) {
-            iconButton("gobackward", size: 24) { seek(by: -skipSeconds) }
-            iconButton(isPlaying ? "pause.fill" : "play.fill", size: 34) { onPlayPause() }
-            iconButton("goforward", size: 24) { seek(by: skipSeconds) }
+        HStack(spacing: tuning.v("centerButtonSpacing")) {
+            iconButton("gobackward", size: tuning.v("seekIconSize")) { seek(by: -skipSeconds) }
+            iconButton(isPlaying ? "pause.fill" : "play.fill", size: tuning.v("playIconSize")) { onPlayPause() }
+            iconButton("goforward", size: tuning.v("seekIconSize")) { seek(by: skipSeconds) }
             if hasNext {
-                iconButton("forward.end.fill", size: 22) { onNext() }
+                iconButton("forward.end.fill", size: tuning.v("nextIconSize")) { onNext() }
             }
         }
     }
@@ -143,7 +144,7 @@ struct PlayerOverlay: View {
             let duration = total.isFinite && total > 0 ? total : 0
             let now = player.currentTime().seconds
             let current = scrubbing ?? (now.isFinite ? max(now, 0) : 0)
-            HStack(spacing: 8) {
+            HStack(spacing: tuning.v("progressSpacing")) {
                 Text(timeText(current))
                 if duration > 0 {
                     PlayerGlassSlider(value: Binding(get: { min(current, duration) },
@@ -165,7 +166,7 @@ struct PlayerOverlay: View {
                 iconButton(isFullscreen ? "arrow.down.right.and.arrow.up.left"
                                         : "arrow.up.left.and.arrow.down.right") { onFullscreen() }
             }
-            .font(.system(size: 11.5).monospacedDigit())
+            .font(.system(size: tuning.v("progressFontSize")).monospacedDigit())
             .foregroundStyle(.white)
         }
     }
@@ -179,7 +180,7 @@ struct PlayerOverlay: View {
                 get: { _ = volumeTick; return Double(player.volume) },
                 set: { player.volume = Float($0); volumeTick += 1 }
             ), range: 0...1, accent: accent, vertical: true)
-            .frame(width: 36, height: 110)
+            .frame(width: tuning.v("volumePanelWidth"), height: tuning.v("volumePanelHeight"))
             Image(systemName: "speaker.fill")
             Text("\(Int(player.volume * 100))%")
                 .font(.system(size: 12).monospacedDigit())
@@ -187,8 +188,8 @@ struct PlayerOverlay: View {
         .foregroundStyle(.white)
         .padding(.horizontal, 10)
         .padding(.vertical, 12)
-        .background(RoundedRectangle(cornerRadius: 18, style: .continuous)
-            .fill(Color.black.opacity(0.55)))
+        .background(RoundedRectangle(cornerRadius: tuning.v("panelRadius"), style: .continuous)
+            .fill(Color.black.opacity(tuning.d("panelBgOpacity"))))
     }
 
     /// 分辨率竖向列表：逐行排列，当前档高亮，超出高度可滚动
@@ -207,10 +208,10 @@ struct PlayerOverlay: View {
                                     .font(.system(size: 11, weight: .bold))
                             }
                             Text(option.label)
-                                .font(.system(size: 12.5, weight: .semibold))
+                                .font(.system(size: tuning.v("qualityFontSize"), weight: .semibold))
                         }
                         .foregroundStyle(.white)
-                        .frame(minWidth: 76)
+                        .frame(minWidth: tuning.v("qualityMinWidth"))
                         .padding(.horizontal, 12)
                         .padding(.vertical, 7)
                         .background(Capsule().fill(option == quality
@@ -222,28 +223,28 @@ struct PlayerOverlay: View {
             }
             .padding(8)
         }
-        .frame(maxHeight: 200)
-        .background(RoundedRectangle(cornerRadius: 18, style: .continuous)
-            .fill(Color.black.opacity(0.55)))
+        .frame(maxHeight: tuning.v("qualityMaxHeight"))
+        .background(RoundedRectangle(cornerRadius: tuning.v("panelRadius"), style: .continuous)
+            .fill(Color.black.opacity(tuning.d("panelBgOpacity"))))
     }
 
-    private func iconButton(_ name: String, size: CGFloat = 15,
+    private func iconButton(_ name: String, size: CGFloat? = nil,
                             action: @escaping () -> Void) -> some View {
         Button {
             action()
             scheduleHide()
         } label: {
             Image(systemName: name)
-                .font(.system(size: size, weight: .semibold))
+                .font(.system(size: size ?? tuning.v("controlIconSize"), weight: .semibold))
                 .foregroundStyle(.white)
-                .frame(minWidth: 30, minHeight: 34)
+                .frame(minWidth: tuning.v("controlMinWidth"), minHeight: tuning.v("controlMinHeight"))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
 
     private func toggle(_ target: Panel) {
-        withAnimation(.spring(response: 0.32, dampingFraction: 0.85)) {
+        withAnimation(.spring(response: tuning.d("panelSpringResponse"), dampingFraction: 0.85)) {
             panel = panel == target ? nil : target
         }
     }
@@ -266,10 +267,10 @@ struct PlayerOverlay: View {
         let h = value.translation.height
         if dragAxis == nil {
             // 防误触：位移够大且一个方向明显占优才锁定轴向
-            if abs(h) > 28, abs(h) > abs(w) * 1.4 {
+            if abs(h) > tuning.v("dragThreshold"), abs(h) > abs(w) * tuning.v("dragDominance") {
                 dragAxis = .volume
                 dragStartVolume = player.volume
-            } else if abs(w) > 28, abs(w) > abs(h) * 1.4 {
+            } else if abs(w) > tuning.v("dragThreshold"), abs(w) > abs(h) * tuning.v("dragDominance") {
                 dragAxis = .brightness
                 dragStartBrightness = UIScreen.main.brightness
             } else {
@@ -279,14 +280,14 @@ struct PlayerOverlay: View {
         switch dragAxis {
         case .volume:
             // 上滑增大、下滑减小，约 220pt 走满全程
-            let volume = min(max(dragStartVolume - Float(h) / 220, 0), 1)
+            let volume = min(max(dragStartVolume - Float(h) / Float(tuning.d("volumeDragRange")), 0), 1)
             player.volume = volume
             volumeTick += 1
             showHUD(icon: volume == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill",
                     text: "音量 \(Int(volume * 100))%")
         case .brightness:
             // 右滑增亮、左滑变暗，约 260pt 走满全程；退出播放恢复原亮度
-            let brightness = min(max(dragStartBrightness + w / 260, 0.02), 1)
+            let brightness = min(max(dragStartBrightness + w / tuning.v("brightnessDragRange"), 0.02), 1)
             UIScreen.main.brightness = brightness
             showHUD(icon: "sun.max.fill",
                     text: "亮度 \(Int(brightness * 100))%")
@@ -306,7 +307,7 @@ struct PlayerOverlay: View {
     private func scheduleHUDHide() {
         hudTask?.cancel()
         hudTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 800_000_000)
+            try? await Task.sleep(nanoseconds: UInt64(tuning.d("hudHideDelay") * 1_000_000_000))
             guard !Task.isCancelled else { return }
             withAnimation(.easeIn(duration: 0.25)) { hudIcon = nil }
         }
@@ -316,9 +317,9 @@ struct PlayerOverlay: View {
     private func scheduleHide() {
         hideTask?.cancel()
         hideTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            try? await Task.sleep(nanoseconds: UInt64(tuning.d("overlayAutoHide") * 1_000_000_000))
             if panel != nil {
-                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                try? await Task.sleep(nanoseconds: UInt64(tuning.d("overlayAutoHide") * 1_000_000_000))
             }
             guard !Task.isCancelled, isPlayingNow, scrubbing == nil else { return }
             visible = false
@@ -343,6 +344,7 @@ struct PlayerOverlay: View {
 /// （24×15 玻璃胶囊 + 白边 + 投影）、同一轨道粗细与填充色，样式协调。
 /// vertical 时竖向滑动（上大下小），滑块头形状保持一致。
 struct PlayerGlassSlider: View {
+    @EnvironmentObject private var tuning: TuningStore
     @Binding var value: Double
     var range: ClosedRange<Double>
     var accent: Color
@@ -366,21 +368,21 @@ struct PlayerGlassSlider: View {
                                startRadius: 1, endRadius: 16)))
             .overlay(Capsule().stroke(Color.white.opacity(0.9), lineWidth: 1))
             .shadow(color: Color.black.opacity(0.3), radius: dragging ? 7 : 4, x: 0, y: 2)
-            .frame(width: dragging ? 28 : 24, height: dragging ? 17 : 15)
+            .frame(width: dragging ? tuning.v("playerThumbDragW") : tuning.v("playerThumbW"), height: dragging ? tuning.v("playerThumbDragH") : tuning.v("playerThumbH"))
             .animation(.spring(response: 0.3, dampingFraction: 0.75), value: dragging)
     }
 
     var body: some View {
         GeometryReader { geo in
             let length = vertical ? geo.size.height : geo.size.width
-            let thumbLength: CGFloat = vertical ? 15 : 24
+            let thumbLength: CGFloat = vertical ? tuning.v("playerThumbH") : tuning.v("playerThumbW")
             let travel = max(length - thumbLength, 1)
             ZStack(alignment: vertical ? .bottom : .leading) {
                 Capsule().fill(Color.white.opacity(0.28))
-                    .frame(width: vertical ? 4 : nil, height: vertical ? nil : 4)
+                    .frame(width: vertical ? tuning.v("playerTrackThickness") : nil, height: vertical ? nil : tuning.v("playerTrackThickness"))
                 Capsule().fill(accent)
-                    .frame(width: vertical ? 4 : thumbLength / 2 + travel * fraction,
-                           height: vertical ? thumbLength / 2 + travel * fraction : 4)
+                    .frame(width: vertical ? tuning.v("playerTrackThickness") : thumbLength / 2 + travel * fraction,
+                           height: vertical ? thumbLength / 2 + travel * fraction : tuning.v("playerTrackThickness"))
                 thumb
                     .offset(x: vertical ? 0 : travel * fraction,
                             y: vertical ? -travel * fraction : 0)
@@ -407,6 +409,6 @@ struct PlayerGlassSlider: View {
                     }
             )
         }
-        .frame(height: vertical ? nil : 28)
+        .frame(height: vertical ? nil : tuning.v("playerSliderHeight"))
     }
 }

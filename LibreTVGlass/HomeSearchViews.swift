@@ -40,6 +40,7 @@ let fixedCategories: [FixedCategory] = [
 struct HomeView: View {
     @EnvironmentObject private var store: AppStore
     @EnvironmentObject private var settings: SettingsStore
+    @EnvironmentObject private var tuning: TuningStore
 
     @State private var items: [VideoItem] = []
     @State private var categoriesByAPI: [String: [CategoryItem]] = [:]   // 按接口地址缓存，改地址后自动重拉
@@ -63,7 +64,7 @@ struct HomeView: View {
         ZStack {
             NatureBackground()
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: tuning.v("homeSpacing")) {
                     if store.enabledSources.isEmpty {
                         EmptyStateView(
                             icon: "antenna.radiowaves.left.and.right",
@@ -82,7 +83,7 @@ struct HomeView: View {
                         VideoGrid(items: items)
                         if loading {
                             HStack { Spacer(); ProgressView(); Spacer() }
-                                .padding(.vertical, 10)
+                                .padding(.vertical, tuning.v("homeLoadingPadding"))
                         } else if canLoadMore, !items.isEmpty {
                             Button("加载更多") {
                                 Task { await loadMore() }
@@ -93,9 +94,9 @@ struct HomeView: View {
                     }
                 }
                 .padding(CGFloat(settings.pagePadding))
-                .padding(.bottom, 24)
+                .padding(.bottom, tuning.v("homeBottomPadding"))
             }
-            .homeScrollTracking(navBarHidden: navBarHidden) { hidden in
+            .homeScrollTracking(navBarHidden: navBarHidden, hideThreshold: tuning.d("navHideThreshold"), showThreshold: tuning.d("navShowThreshold")) { hidden in
                 requestNavBarHidden(hidden)
             }
             .scrollDismissesKeyboard(.interactively)
@@ -172,8 +173,8 @@ struct HomeView: View {
         pendingNavHidden = nil
         navPendingTask?.cancel()
         navPendingTask = nil
-        navToggleLockedUntil = Date().addingTimeInterval(0.55)
-        withAnimation(.easeInOut(duration: 0.4)) {
+        navToggleLockedUntil = Date().addingTimeInterval(tuning.d("navCooldown"))
+        withAnimation(.easeInOut(duration: tuning.d("navAnimDuration"))) {
             navBarHidden = hidden
         }
     }
@@ -274,9 +275,9 @@ struct HomeView: View {
     /// 选细分后加载，再点已选分类选「全部」即取消细分。
     private var categoryBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
+            HStack(spacing: tuning.v("categorySpacing")) {
                 categoryChip(name: "最新", selected: selectedFixed == nil) {
-                    withAnimation(.spring(response: 0.42, dampingFraction: 0.78)) {
+                    withAnimation(.spring(response: tuning.d("categorySpringResponse"), dampingFraction: tuning.d("categorySpringDamping"))) {
                         selectedFixed = nil
                         selectedSubtype = nil
                     }
@@ -326,7 +327,7 @@ struct HomeView: View {
     }
 
     private func selectCategory(_ fixed: FixedCategory, subtype: String?) {
-        withAnimation(.spring(response: 0.4, dampingFraction: 0.82)) {
+        withAnimation(.spring(response: tuning.d("categorySelectSpring"), dampingFraction: 0.82)) {
             selectedFixed = fixed.name
             selectedSubtype = subtype
         }
@@ -346,11 +347,11 @@ struct HomeView: View {
     /// 不用 glassEffect tint，避免绿字被绿玻璃混合看不清
     private func chipLabel(name: String, selected: Bool) -> some View {
         Text(name)
-            .font(.system(size: 13.5 * settings.fontScale,
+            .font(.system(size: tuning.v("categoryFontSize") * settings.fontScale,
                           weight: selected ? .bold : .regular))
             .foregroundStyle(selected ? Color.white : Color.primary.opacity(0.8))
-            .padding(.horizontal, 15)
-            .padding(.vertical, 8)
+            .padding(.horizontal, tuning.v("categoryPadH"))
+            .padding(.vertical, tuning.v("categoryPadV"))
             .background {
                 if selected {
                     Capsule().fill(settings.accent)
@@ -360,8 +361,8 @@ struct HomeView: View {
                     Capsule().fill(.ultraThinMaterial)
                 }
             }
-            .overlay(Capsule().stroke(Color.white.opacity(0.4), lineWidth: 0.5))
-            .scaleEffect(selected ? 1.04 : 1.0)
+            .overlay(Capsule().stroke(Color.white.opacity(tuning.d("categoryStrokeOpacity")), lineWidth: 0.5))
+            .scaleEffect(selected ? tuning.v("categorySelectedScale") : 1.0)
     }
 
     /// 按固定分类在某源的分类表里找匹配的源分类 id
@@ -587,6 +588,7 @@ struct HomeView: View {
 struct SearchView: View {
     @EnvironmentObject private var store: AppStore
     @EnvironmentObject private var settings: SettingsStore
+    @EnvironmentObject private var tuning: TuningStore
 
     @State private var keyword = ""
     @State private var results: [VideoItem] = []
@@ -600,7 +602,7 @@ struct SearchView: View {
         ZStack {
             NatureBackground()
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: tuning.v("searchPageSpacing")) {
                     searchBar
                     if !hasSearched, !store.searchHistory.isEmpty {
                         searchHistorySection
@@ -646,8 +648,8 @@ struct SearchView: View {
 
     /// 搜索栏默认占满整行向右延长；聚焦（点击）后搜索按钮自动出现
     private var searchBar: some View {
-        HStack(spacing: 10) {
-            HStack(spacing: 8) {
+        HStack(spacing: tuning.v("searchBarSpacing")) {
+            HStack(spacing: tuning.v("searchBarInnerSpacing")) {
                 Image(systemName: "magnifyingglass")
                     .foregroundStyle(.secondary)
                 TextField("搜片名、演员…", text: $keyword)
@@ -664,8 +666,8 @@ struct SearchView: View {
                     .buttonStyle(.plain)
                 }
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
+            .padding(.horizontal, tuning.v("searchBarPadH"))
+            .padding(.vertical, tuning.v("searchBarPadV"))
             .glassCard(interactive: true)
 
             if searchFocused {
@@ -678,14 +680,14 @@ struct SearchView: View {
                 .transition(.move(edge: .trailing).combined(with: .opacity))
             }
         }
-        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: searchFocused)
+        .animation(.spring(response: tuning.d("searchSpringResponse"), dampingFraction: 0.85), value: searchFocused)
     }
 
     private var searchHistorySection: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text("历史搜索")
-                    .font(.system(size: 13 * settings.fontScale, weight: .semibold))
+                    .font(.system(size: tuning.v("searchHistoryTitleSize") * settings.fontScale, weight: .semibold))
                     .foregroundStyle(.secondary)
                 Spacer()
                 Button("清空") { store.clearSearchHistory() }
@@ -694,15 +696,15 @@ struct SearchView: View {
                     .buttonStyle(.plain)
             }
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
+                HStack(spacing: tuning.v("searchChipSpacing")) {
                     ForEach(store.searchHistory, id: \.self) { word in
                         Button(word) {
                             keyword = word
                             Task { await search() }
                         }
-                        .font(.system(size: 13 * settings.fontScale))
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 7)
+                        .font(.system(size: tuning.v("searchChipFontSize") * settings.fontScale))
+                        .padding(.horizontal, tuning.v("searchChipPadH"))
+                        .padding(.vertical, tuning.v("searchChipPadV"))
                         .glassCard(interactive: true)
                         .buttonStyle(.plain)
                     }
@@ -950,7 +952,8 @@ extension View {
     /// 旧实现用 GeometryReader + PreferenceKey 在命名坐标系里量
     /// 内容位置，真机上偏移值不更新，从不触发，故弃用。
     @ViewBuilder
-    func homeScrollTracking(navBarHidden: Bool,
+    func homeScrollTracking(navBarHidden: Bool, hideThreshold: Double = 110,
+                            showThreshold: Double = 10,
                             _ action: @escaping (Bool) -> Void) -> some View {
         if #available(iOS 18.0, *) {
             // 只监听「是否该隐藏」这个布尔量：变换里做迟滞
@@ -960,7 +963,7 @@ extension View {
             // 翻转后的平滑动画与冷却防反馈环见 requestNavBarHidden。
             self.onScrollGeometryChange(for: Bool.self) { geometry in
                 let scrolled = geometry.contentOffset.y + geometry.contentInsets.top
-                return navBarHidden ? scrolled > 10 : scrolled > 110
+                return navBarHidden ? scrolled > showThreshold : scrolled > hideThreshold
             } action: { _, hidden in
                 action(hidden)
             }

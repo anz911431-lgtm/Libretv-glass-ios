@@ -4,6 +4,7 @@ import SwiftUI
 
 struct LibraryArrangeBar: View {
     @EnvironmentObject private var settings: SettingsStore
+    @EnvironmentObject private var tuning: TuningStore
     @Binding var layout: LibraryLayoutOption
     @Binding var sort: LibrarySortOption
 
@@ -19,7 +20,7 @@ struct LibraryArrangeBar: View {
                         Image(systemName: option.icon)
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(layout == option ? Color.white : Color.primary.opacity(0.65))
-                            .frame(width: 38, height: 30)
+                            .frame(width: tuning.v("layoutButtonW"), height: tuning.v("layoutButtonH"))
                             .background(Capsule().fill(layout == option
                                                        ? AnyShapeStyle(settings.accent)
                                                        : AnyShapeStyle(Color.clear)))
@@ -63,6 +64,7 @@ struct LibraryArrangeBar: View {
 /// 列表行：海报 + 标题 + 自定义说明 + 右侧附件
 struct LibraryRow<Detail: View, Accessory: View>: View {
     @EnvironmentObject private var settings: SettingsStore
+    @EnvironmentObject private var tuning: TuningStore
     var title: String
     var posterURL: String
     @ViewBuilder var detail: Detail
@@ -71,10 +73,10 @@ struct LibraryRow<Detail: View, Accessory: View>: View {
     var body: some View {
         HStack(spacing: 12) {
             PosterImage(urlString: posterURL, cornerRadius: 10)
-                .frame(width: 54)
+                .frame(width: tuning.v("libraryPosterWidth"))
             VStack(alignment: .leading, spacing: 5) {
                 Text(title)
-                    .font(.system(size: 15.5 * settings.fontScale, weight: .semibold))
+                    .font(.system(size: tuning.v("libraryTitleSize") * settings.fontScale, weight: .semibold))
                     .foregroundStyle(.primary)
                     .lineLimit(2)
                 detail
@@ -82,8 +84,8 @@ struct LibraryRow<Detail: View, Accessory: View>: View {
             Spacer()
             accessory
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.horizontal, tuning.v("libraryRowPadH"))
+        .padding(.vertical, tuning.v("libraryRowPadV"))
         .contentShape(Rectangle())
     }
 }
@@ -91,6 +93,7 @@ struct LibraryRow<Detail: View, Accessory: View>: View {
 /// 网格卡片：海报（可叠进度条）+ 标题 + 说明
 struct LibraryGridCard: View {
     @EnvironmentObject private var settings: SettingsStore
+    @EnvironmentObject private var tuning: TuningStore
     var title: String
     var posterURL: String
     var caption: String
@@ -110,14 +113,14 @@ struct LibraryGridCard: View {
             }
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
-                    .font(.system(size: 13.5 * settings.fontScale, weight: .semibold))
+                    .font(.system(size: tuning.v("libraryCardTitleSize") * settings.fontScale, weight: .semibold))
                     .foregroundStyle(.primary)
                     .lineLimit(2)
                     .multilineTextAlignment(centered ? .center : .leading)
                     .frame(maxWidth: .infinity, alignment: centered ? .center : .leading)
                 if !caption.isEmpty {
                     Text(caption)
-                        .font(.system(size: 11 * settings.fontScale))
+                        .font(.system(size: tuning.v("libraryCardSubSize") * settings.fontScale))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
@@ -135,6 +138,7 @@ struct LibraryGridCard: View {
 struct FavoritesView: View {
     @EnvironmentObject private var store: AppStore
     @EnvironmentObject private var settings: SettingsStore
+    @EnvironmentObject private var tuning: TuningStore
     @State private var loadingItemID: String? = nil
     @State private var errorText: String? = nil
     @State private var detailItem: VideoItem? = nil
@@ -150,7 +154,7 @@ struct FavoritesView: View {
         ZStack {
             NatureBackground()
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: tuning.v("libraryPageSpacing")) {
                     if store.favorites.isEmpty {
                         EmptyStateView(icon: "heart",
                                        title: "还没有收藏",
@@ -223,7 +227,7 @@ struct FavoritesView: View {
     }
 
     private var gridContent: some View {
-        LazyVGrid(columns: settings.posterGrid, spacing: CGFloat(settings.gridSpacing) + 2) {
+        LazyVGrid(columns: settings.posterGrid, spacing: CGFloat(settings.gridSpacing) + tuning.v("gridExtraSpacing")) {
             ForEach(sortedFavorites) { favorite in
                 Button {
                     Task { await open(favorite) }
@@ -281,6 +285,7 @@ struct FavoritesView: View {
 struct HistoryView: View {
     @EnvironmentObject private var store: AppStore
     @EnvironmentObject private var settings: SettingsStore
+    @EnvironmentObject private var tuning: TuningStore
     @State private var playContext: PlayContext? = nil
     @State private var loadingEntryID: String? = nil
     @State private var showClearConfirm = false
@@ -296,7 +301,7 @@ struct HistoryView: View {
         ZStack {
             NatureBackground()
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: tuning.v("libraryPageSpacing")) {
                     if store.history.isEmpty {
                         EmptyStateView(icon: "clock.arrow.circlepath",
                                        title: "还没有观看记录",
@@ -384,7 +389,7 @@ struct HistoryView: View {
     }
 
     private var gridContent: some View {
-        LazyVGrid(columns: settings.posterGrid, spacing: CGFloat(settings.gridSpacing) + 2) {
+        LazyVGrid(columns: settings.posterGrid, spacing: CGFloat(settings.gridSpacing) + tuning.v("gridExtraSpacing")) {
             ForEach(sortedHistory) { entry in
                 Button {
                     resume(entry)

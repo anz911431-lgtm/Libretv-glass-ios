@@ -5,6 +5,7 @@ import UIKit
 
 struct NatureBackground: View {
     @EnvironmentObject private var settings: SettingsStore
+    @EnvironmentObject private var tuning: TuningStore
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
@@ -12,20 +13,20 @@ struct NatureBackground: View {
             baseGradient
             // 柔光色斑，模拟水彩晕染；模糊强度由设置控制
             Circle()
-                .fill(settings.accent.opacity(colorScheme == .dark ? 0.28 : 0.32))
-                .frame(width: 340, height: 340)
+                .fill(settings.accent.opacity(colorScheme == .dark ? 0.28 : tuning.d("blob1Opacity")))
+                .frame(width: tuning.v("blob1Size"), height: tuning.v("blob1Size"))
                 .offset(x: -130, y: -280)
-                .blur(radius: CGFloat(settings.blurRadius) + 30)
+                .blur(radius: CGFloat(settings.blurRadius) + tuning.v("blobBlurExtra1"))
             Circle()
-                .fill(Color(red: 0.98, green: 0.85, blue: 0.55).opacity(colorScheme == .dark ? 0.16 : 0.35))
-                .frame(width: 300, height: 300)
+                .fill(Color(red: 0.98, green: 0.85, blue: 0.55).opacity(colorScheme == .dark ? 0.16 : tuning.d("blob2Opacity")))
+                .frame(width: tuning.v("blob2Size"), height: tuning.v("blob2Size"))
                 .offset(x: 150, y: -120)
-                .blur(radius: CGFloat(settings.blurRadius) + 36)
+                .blur(radius: CGFloat(settings.blurRadius) + tuning.v("blobBlurExtra2"))
             Circle()
-                .fill(Color(red: 0.55, green: 0.80, blue: 0.72).opacity(colorScheme == .dark ? 0.18 : 0.30))
-                .frame(width: 380, height: 380)
+                .fill(Color(red: 0.55, green: 0.80, blue: 0.72).opacity(colorScheme == .dark ? 0.18 : tuning.d("blob3Opacity")))
+                .frame(width: tuning.v("blob3Size"), height: tuning.v("blob3Size"))
                 .offset(x: 60, y: 320)
-                .blur(radius: CGFloat(settings.blurRadius) + 40)
+                .blur(radius: CGFloat(settings.blurRadius) + tuning.v("blobBlurExtra3"))
             if settings.showMountains {
                 // 森绿远山剪影（两层，近深远浅）
                 VStack {
@@ -33,10 +34,10 @@ struct NatureBackground: View {
                     ZStack(alignment: .bottom) {
                         MountainShape(seed: 0.35)
                             .fill(settings.accent.opacity((colorScheme == .dark ? 0.20 : 0.16) * settings.mountainOpacity * 2))
-                            .frame(height: 190)
+                            .frame(height: tuning.v("mountainFarHeight"))
                         MountainShape(seed: 0.72)
                             .fill(settings.accent.opacity((colorScheme == .dark ? 0.30 : 0.24) * settings.mountainOpacity * 2))
-                            .frame(height: 130)
+                            .frame(height: tuning.v("mountainNearHeight"))
                     }
                 }
                 .ignoresSafeArea(edges: .bottom)
@@ -84,6 +85,7 @@ struct NatureBackground: View {
 
 struct GlassCardModifier: ViewModifier {
     @EnvironmentObject private var settings: SettingsStore
+    @EnvironmentObject private var tuning: TuningStore
     @Environment(\.colorScheme) private var colorScheme
     var interactive: Bool = false
 
@@ -118,14 +120,14 @@ struct GlassCardModifier: ViewModifier {
                 .overlay(
                     shape.stroke(
                         LinearGradient(
-                            colors: [Color.white.opacity(0.75), Color.white.opacity(0.12),
+                            colors: [Color.white.opacity(tuning.d("glassStrokeOpacity")), Color.white.opacity(0.12),
                                      settings.accent.opacity(0.25)],
                             startPoint: .topLeading, endPoint: .bottomTrailing),
                         lineWidth: 1
                     )
                 )
-                .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.35 : 0.10),
-                        radius: 14, x: 0, y: 6)
+                .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.35 : tuning.d("glassShadowOpacity")),
+                        radius: tuning.v("glassShadowRadius"), x: 0, y: 6)
         )
     }
 }
@@ -163,6 +165,7 @@ extension View {
 
 struct GlassSlider: View {
     @EnvironmentObject private var settings: SettingsStore
+    @EnvironmentObject private var tuning: TuningStore
     @Binding var value: Double
     var range: ClosedRange<Double>
     var step: Double? = nil
@@ -179,20 +182,20 @@ struct GlassSlider: View {
         GeometryReader { geo in
             let width = geo.size.width
             // 扁平椭圆形滑块头（宽 > 高），拖动时略放大
-            let thumbWidth: CGFloat = dragging ? 44 : 38
-            let thumbHeight: CGFloat = dragging ? 28 : 24
+            let thumbWidth: CGFloat = dragging ? tuning.v("glassSliderDragW") : tuning.v("glassSliderThumbW")
+            let thumbHeight: CGFloat = dragging ? tuning.v("glassSliderDragH") : tuning.v("glassSliderThumbH")
             let travel = max(width - thumbWidth, 1)
             ZStack(alignment: .leading) {
                 // 轨道
                 Capsule()
                     .fill(Color.primary.opacity(0.10))
-                    .frame(height: 10)
+                    .frame(height: tuning.v("glassSliderTrack"))
                     .overlay(Capsule().stroke(Color.white.opacity(0.35), lineWidth: 0.5))
                 // 已填充部分
                 Capsule()
                     .fill(LinearGradient(colors: [settings.accent.opacity(0.75), settings.accent],
                                          startPoint: .leading, endPoint: .trailing))
-                    .frame(width: thumbWidth / 2 + travel * fraction, height: 10)
+                    .frame(width: thumbWidth / 2 + travel * fraction, height: tuning.v("glassSliderTrack"))
                 // 玻璃滑块头：折射高光 + 边缘光
                 Capsule()
                     .fill(.ultraThinMaterial)
@@ -211,7 +214,7 @@ struct GlassSlider: View {
                     .offset(x: travel * fraction)
                     .animation(.spring(response: 0.32, dampingFraction: 0.72), value: dragging)
             }
-            .frame(height: 36)
+            .frame(height: tuning.v("glassSliderHeight"))
             .contentShape(Rectangle())
             .gesture(
                 DragGesture(minimumDistance: 0)
@@ -227,7 +230,7 @@ struct GlassSlider: View {
                     .onEnded { _ in dragging = false }
             )
         }
-        .frame(height: 36)
+        .frame(height: tuning.v("glassSliderHeight"))
     }
 }
 
@@ -235,6 +238,7 @@ struct GlassSlider: View {
 
 struct GlassToggle: View {
     @EnvironmentObject private var settings: SettingsStore
+    @EnvironmentObject private var tuning: TuningStore
     @Binding var isOn: Bool
 
     var body: some View {
@@ -251,7 +255,7 @@ struct GlassToggle: View {
                           : LinearGradient(colors: [Color.primary.opacity(0.14), Color.primary.opacity(0.10)],
                                            startPoint: .leading, endPoint: .trailing))
                     .overlay(Capsule().stroke(Color.white.opacity(0.40), lineWidth: 0.5))
-                    .frame(width: 56, height: 32)
+                    .frame(width: tuning.v("toggleWidth"), height: tuning.v("toggleHeight"))
                 Circle()
                     .fill(.ultraThinMaterial)
                     .overlay(
@@ -263,7 +267,7 @@ struct GlassToggle: View {
                     )
                     .overlay(Circle().stroke(Color.white.opacity(0.85), lineWidth: 1))
                     .shadow(color: Color.black.opacity(0.20), radius: 4, x: 0, y: 2)
-                    .frame(width: 26, height: 26)
+                    .frame(width: tuning.v("toggleKnob"), height: tuning.v("toggleKnob"))
                     .padding(.horizontal, 3)
             }
         }
@@ -276,6 +280,7 @@ struct GlassToggle: View {
 
 struct GlassSegmented<T: Hashable>: View {
     @EnvironmentObject private var settings: SettingsStore
+    @EnvironmentObject private var tuning: TuningStore
     var options: [(value: T, label: String)]
     @Binding var selection: T
 
@@ -288,10 +293,10 @@ struct GlassSegmented<T: Hashable>: View {
                     }
                 } label: {
                     Text(option.label)
-                        .font(.system(size: 13 * settings.fontScale, weight: selection == option.value ? .semibold : .regular))
+                        .font(.system(size: tuning.v("segmentedFontSize") * settings.fontScale, weight: selection == option.value ? .semibold : .regular))
                         .foregroundStyle(selection == option.value ? Color.white : Color.primary.opacity(0.75))
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 7)
+                        .padding(.horizontal, tuning.v("segmentedPadH"))
+                        .padding(.vertical, tuning.v("segmentedPadV"))
                         .background(
                             Capsule().fill(selection == option.value
                                            ? settings.accent
@@ -311,14 +316,15 @@ struct GlassSegmented<T: Hashable>: View {
 
 struct GlassButtonStyle: ButtonStyle {
     @EnvironmentObject private var settings: SettingsStore
+    @EnvironmentObject private var tuning: TuningStore
     var prominent: Bool = false
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 15 * settings.fontScale, weight: .semibold))
+            .font(.system(size: tuning.v("buttonFontSize") * settings.fontScale, weight: .semibold))
             .foregroundStyle(prominent ? Color.white : settings.accent)
-            .padding(.horizontal, 18)
-            .padding(.vertical, 11)
+            .padding(.horizontal, tuning.v("buttonPadH"))
+            .padding(.vertical, tuning.v("buttonPadV"))
             .background(
                 Capsule().fill(prominent
                                ? AnyShapeStyle(LinearGradient(
@@ -328,40 +334,42 @@ struct GlassButtonStyle: ButtonStyle {
             )
             .overlay(Capsule().stroke(Color.white.opacity(0.45), lineWidth: 0.5))
             .shadow(color: Color.black.opacity(0.14), radius: 8, x: 0, y: 4)
-            .scaleEffect(configuration.isPressed ? 0.96 : 1)
+            .scaleEffect(configuration.isPressed ? tuning.v("buttonPressedScale") : 1)
             .animation(.spring(response: 0.30, dampingFraction: 0.70), value: configuration.isPressed)
     }
 }
 
 struct SectionTitle: View {
     @EnvironmentObject private var settings: SettingsStore
+    @EnvironmentObject private var tuning: TuningStore
     var text: String
     var body: some View {
         Text(text)
-            .font(.system(size: 17 * settings.fontScale, weight: .bold, design: .rounded))
+            .font(.system(size: tuning.v("sectionTitleSize") * settings.fontScale, weight: .bold, design: .rounded))
             .foregroundStyle(.primary)
     }
 }
 
 struct EmptyStateView: View {
     @EnvironmentObject private var settings: SettingsStore
+    @EnvironmentObject private var tuning: TuningStore
     var icon: String
     var title: String
     var message: String
 
     var body: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: tuning.v("emptySpacing")) {
             Image(systemName: icon)
-                .font(.system(size: 44))
+                .font(.system(size: tuning.v("emptyIconSize")))
                 .foregroundStyle(settings.accent.opacity(0.75))
             Text(title)
-                .font(.system(size: 17 * settings.fontScale, weight: .semibold))
+                .font(.system(size: tuning.v("emptyTitleSize") * settings.fontScale, weight: .semibold))
             Text(message)
-                .font(.system(size: 14 * settings.fontScale))
+                .font(.system(size: tuning.v("emptyMessageSize") * settings.fontScale))
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
         }
-        .padding(28)
+        .padding(tuning.v("emptyPadding"))
         .frame(maxWidth: .infinity)
         .glassCard()
     }

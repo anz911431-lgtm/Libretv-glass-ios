@@ -3,29 +3,30 @@ import SwiftUI
 /// 「我的」与设置入口共用的菜单行
 struct MenuRow: View {
     @EnvironmentObject private var settings: SettingsStore
+    @EnvironmentObject private var tuning: TuningStore
     var icon: String
     var title: String
 
     var body: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: tuning.v("menuRowSpacing")) {
             Image(systemName: icon)
-                .font(.system(size: 19))
+                .font(.system(size: tuning.v("menuIconSize")))
                 .foregroundStyle(.white)
-                .frame(width: 42, height: 42)
+                .frame(width: tuning.v("menuIconBox"), height: tuning.v("menuIconBox"))
                 .background(
-                    RoundedRectangle(cornerRadius: 13, style: .continuous)
+                    RoundedRectangle(cornerRadius: tuning.v("menuIconRadius"), style: .continuous)
                         .fill(LinearGradient(colors: [settings.accent.opacity(0.75), settings.accent],
                                              startPoint: .topLeading, endPoint: .bottomTrailing))
                 )
             Text(title)
-                .font(.system(size: 16 * settings.fontScale, weight: .semibold))
+                .font(.system(size: tuning.v("menuTitleSize") * settings.fontScale, weight: .semibold))
                 .foregroundStyle(.primary)
             Spacer()
             Image(systemName: "chevron.right")
                 .foregroundStyle(.secondary)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
+        .padding(.horizontal, tuning.v("menuRowPadH"))
+        .padding(.vertical, tuning.v("menuRowPadV"))
         .contentShape(Rectangle())
     }
 }
@@ -35,12 +36,13 @@ struct MenuRow: View {
 struct MineView: View {
     @EnvironmentObject private var store: AppStore
     @EnvironmentObject private var settings: SettingsStore
+    @EnvironmentObject private var tuning: TuningStore
 
     var body: some View {
         ZStack {
             NatureBackground()
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: tuning.v("mineSpacing")) {
                     // 整体大框式：全部入口在一个大玻璃卡内，Divider 分隔
                     VStack(spacing: 0) {
                         NavigationLink {
@@ -65,6 +67,13 @@ struct MineView: View {
                         .buttonStyle(.plain)
                         Divider().padding(.leading, 70)
                         NavigationLink {
+                            TuningPanelView()
+                        } label: {
+                            MenuRow(icon: "slider.horizontal.3", title: "调参面板")
+                        }
+                        .buttonStyle(.plain)
+                        Divider().padding(.leading, 70)
+                        NavigationLink {
                             VersionDetailView()
                         } label: {
                             MenuRow(icon: "arrow.triangle.2.circlepath", title: "检查更新")
@@ -77,7 +86,7 @@ struct MineView: View {
                     statsCard
 
                     Text("LibreTV Glass · 本地收藏与历史只保存在你的手机上。本 App 不内置任何影视源，请只添加你有权使用的接口。")
-                        .font(.system(size: 12 * settings.fontScale))
+                        .font(.system(size: tuning.v("footnoteSize") * settings.fontScale))
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 4)
                 }
@@ -95,17 +104,17 @@ struct MineView: View {
             statItem(value: "\(store.favorites.count)", label: "收藏")
             statItem(value: "\(store.history.count)", label: "看过")
         }
-        .padding(.vertical, 18)
+        .padding(.vertical, tuning.v("statsPadV"))
         .glassCard()
     }
 
     private func statItem(value: String, label: String) -> some View {
-        VStack(spacing: 4) {
+        VStack(spacing: tuning.v("statSpacing")) {
             Text(value)
-                .font(.system(size: 24 * settings.fontScale, weight: .bold, design: .rounded))
+                .font(.system(size: tuning.v("statValueSize") * settings.fontScale, weight: .bold, design: .rounded))
                 .foregroundStyle(settings.accent)
             Text(label)
-                .font(.system(size: 12.5 * settings.fontScale))
+                .font(.system(size: tuning.v("statLabelSize") * settings.fontScale))
                 .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity)
@@ -116,6 +125,7 @@ struct MineView: View {
 
 struct VersionDetailView: View {
     @EnvironmentObject private var settings: SettingsStore
+    @EnvironmentObject private var tuning: TuningStore
     @Environment(\.openURL) private var openURL
     @State private var checkingUpdate = false
     @State private var updateMessage: String? = nil
@@ -131,6 +141,7 @@ struct VersionDetailView: View {
     /// 本版特点（与 CHANGELOG 当前版本小节同步维护）
     private let features: [String] = [
         "修复底栏图标仍为实心：五图标统一空心描边，选中态也不变实心",
+        "新增调参面板：「我的 → 调参面板」可实时调节全 App 尺寸与手感数值，调好复制参数定版",
     ]
 
     var body: some View {

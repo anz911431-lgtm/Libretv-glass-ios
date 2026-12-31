@@ -6,6 +6,7 @@ import AVFoundation
 struct LibreTVGlassApp: App {
     @StateObject private var store = AppStore()
     @StateObject private var settings = SettingsStore()
+    @StateObject private var tuning = TuningStore()
 
     init() {
         // 启动首帧优先：钥匙串迁移与音频会话设置都延后到首帧之后，
@@ -24,6 +25,7 @@ struct LibreTVGlassApp: App {
             ContentView()
                 .environmentObject(store)
                 .environmentObject(settings)
+                .environmentObject(tuning)
                 .tint(settings.accent)
                 .preferredColorScheme(settings.appearance.colorScheme)
         }
@@ -56,6 +58,7 @@ enum AppTab: String, CaseIterable, Identifiable {
 struct ContentView: View {
     @EnvironmentObject private var store: AppStore
     @EnvironmentObject private var settings: SettingsStore
+    @EnvironmentObject private var tuning: TuningStore
     @State private var tab: AppTab = .home
 
     var body: some View {
@@ -70,12 +73,12 @@ struct ContentView: View {
     private var launchLoadingView: some View {
         ZStack {
             NatureBackground()
-            VStack(spacing: 14) {
+            VStack(spacing: tuning.v("launchSpacing")) {
                 Image(systemName: "tv")
-                    .font(.system(size: 44, weight: .light))
+                    .font(.system(size: tuning.v("launchIconSize"), weight: .light))
                     .foregroundStyle(settings.accent)
                 Text("LibreTV Glass")
-                    .font(.system(size: 20, weight: .semibold))
+                    .font(.system(size: tuning.v("launchTitleSize"), weight: .semibold))
                 ProgressView()
             }
         }
@@ -125,18 +128,19 @@ struct ContentView: View {
         Label {
             Text(tab.title)
         } icon: {
-            Image(uiImage: Self.tabIconImage(tab.icon))
+            Image(uiImage: Self.tabIconImage(tab.icon, size: tuning.v("tabIconSize")))
         }
     }
 
     private static var tabIconCache: [String: UIImage] = [:]
 
-    private static func tabIconImage(_ name: String) -> UIImage {
-        if let cached = tabIconCache[name] { return cached }
-        let config = UIImage.SymbolConfiguration(pointSize: 25, weight: .regular)
+    private static func tabIconImage(_ name: String, size: CGFloat) -> UIImage {
+        let cacheKey = "\(name)-\(Int(size * 2))"
+        if let cached = tabIconCache[cacheKey] { return cached }
+        let config = UIImage.SymbolConfiguration(pointSize: size, weight: .regular)
         let image = UIImage(systemName: name, withConfiguration: config)?
             .withRenderingMode(.alwaysTemplate) ?? UIImage()
-        tabIconCache[name] = image
+        tabIconCache[cacheKey] = image
         return image
     }
 }

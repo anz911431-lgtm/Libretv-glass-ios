@@ -3,6 +3,7 @@ import SwiftUI
 struct DetailView: View {
     @EnvironmentObject private var store: AppStore
     @EnvironmentObject private var settings: SettingsStore
+    @EnvironmentObject private var tuning: TuningStore
 
     @State var item: VideoItem
     @State private var selectedLineIndex = 0
@@ -17,7 +18,7 @@ struct DetailView: View {
         ZStack {
             NatureBackground()
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: tuning.v("detailSpacing")) {
                     headerCard
                     if item.lines.count > 1 {
                         linePicker
@@ -28,8 +29,8 @@ struct DetailView: View {
                     }
                     episodeSection
                 }
-                .padding(16)
-                .padding(.bottom, 30)
+                .padding(tuning.v("detailPadding"))
+                .padding(.bottom, tuning.v("detailBottomPadding"))
             }
         }
         .navigationTitle(item.name)
@@ -53,35 +54,35 @@ struct DetailView: View {
     }
 
     private var headerCard: some View {
-        HStack(alignment: .top, spacing: 14) {
-            PosterImage(urlString: item.posterURL, cornerRadius: settings.radius * 0.6)
-                .frame(width: 118)
-            VStack(alignment: .leading, spacing: 7) {
+        HStack(alignment: .top, spacing: tuning.v("detailHeaderSpacing")) {
+            PosterImage(urlString: item.posterURL, cornerRadius: settings.radius * tuning.v("detailPosterRadiusFactor"))
+                .frame(width: tuning.v("detailPosterWidth"))
+            VStack(alignment: .leading, spacing: tuning.v("detailTextSpacing")) {
                 Text(item.name)
-                    .font(.system(size: 20 * settings.fontScale, weight: .bold, design: .rounded))
+                    .font(.system(size: tuning.v("detailTitleSize") * settings.fontScale, weight: .bold, design: .rounded))
                 if !item.subtitle.isEmpty {
                     Text(item.subtitle)
-                        .font(.system(size: 13 * settings.fontScale))
+                        .font(.system(size: tuning.v("detailMetaSize") * settings.fontScale))
                         .foregroundStyle(.secondary)
                 }
                 if !item.actor.isEmpty {
                     Text("主演：\(item.actor)")
-                        .font(.system(size: 12.5 * settings.fontScale))
+                        .font(.system(size: tuning.v("detailSubMetaSize") * settings.fontScale))
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
                 }
                 if !item.director.isEmpty {
                     Text("导演：\(item.director)")
-                        .font(.system(size: 12.5 * settings.fontScale))
+                        .font(.system(size: tuning.v("detailSubMetaSize") * settings.fontScale))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
                 if settings.showSourceBadge {
                     Text("来源：\(item.sourceName)")
-                        .font(.system(size: 12 * settings.fontScale))
+                        .font(.system(size: tuning.v("detailSourceSize") * settings.fontScale))
                         .foregroundStyle(settings.accent)
                 }
-                HStack(spacing: 10) {
+                HStack(spacing: tuning.v("detailActionSpacing")) {
                     Button {
                         if let resume = resumeTarget {
                             playContext = PlayContext(item: item, line: resume.line, episodeIndex: resume.index)
@@ -107,12 +108,12 @@ struct DetailView: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(16)
+        .padding(tuning.v("detailCardPadding"))
         .glassCard()
     }
 
     private var linePicker: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: tuning.v("lineSectionSpacing")) {
             SectionTitle(text: "播放线路")
             ScrollView(.horizontal, showsIndicators: false) {
                 GlassSegmented(
@@ -127,14 +128,14 @@ struct DetailView: View {
             let webLines = item.lines.filter { PlaybackURLClassifier.isWebPageLine($0) }
             if !webLines.isEmpty {
                 Text("标「网页页」的线路是网页播放页地址（如 /share/ 类），App 内播不了，播放时会自动跳过换其他线路。")
-                    .font(.system(size: 12 * settings.fontScale))
+                    .font(.system(size: tuning.v("detailSourceSize") * settings.fontScale))
                     .foregroundStyle(.secondary)
             }
         }
     }
 
     private var episodeSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: tuning.v("episodeSectionSpacing")) {
             HStack {
                 SectionTitle(text: "选集")
                 if loadingDetail {
@@ -143,14 +144,14 @@ struct DetailView: View {
                 Spacer()
                 if let line = selectedLine {
                     Text("共 \(line.episodes.count) 集")
-                        .font(.system(size: 12.5 * settings.fontScale))
+                        .font(.system(size: tuning.v("detailSubMetaSize") * settings.fontScale))
                         .foregroundStyle(.secondary)
                 }
             }
             if let line = selectedLine, line.episodes.count == 1 {
                 // 只有一集：不画分隔线，只留高度合适的玻璃框
                 episodeCell(line: line, index: 0, episode: line.episodes[0])
-                    .frame(minHeight: 52)
+                    .frame(minHeight: tuning.v("episodeSingleMinHeight"))
                     .glassCard()
             } else if let line = selectedLine {
                 // 玻璃框 + 分隔线：全部选集在一个大玻璃框内，
@@ -209,7 +210,7 @@ struct DetailView: View {
         } label: {
             VStack(spacing: 3) {
                 Text(episode.name)
-                    .font(.system(size: 13 * settings.fontScale, weight: .medium))
+                    .font(.system(size: tuning.v("episodeFontSize") * settings.fontScale, weight: .medium))
                     .lineLimit(1)
                 if PlaybackURLClassifier.isWebPage(episode.url) {
                     Text("网页页")
@@ -223,8 +224,8 @@ struct DetailView: View {
                         .scaleEffect(y: 0.6)
                 }
             }
-            .frame(maxWidth: .infinity, minHeight: 46)
-            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, minHeight: tuning.v("episodeCellMinHeight"))
+            .padding(.vertical, tuning.v("episodeCellPadV"))
             .padding(.horizontal, 4)
             .contentShape(Rectangle())
         }
@@ -232,14 +233,14 @@ struct DetailView: View {
     }
 
     private var introCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: tuning.v("introSpacing")) {
             SectionTitle(text: "简介")
             Text(item.content)
-                .font(.system(size: 14 * settings.fontScale))
+                .font(.system(size: tuning.v("introFontSize") * settings.fontScale))
                 .foregroundStyle(.primary.opacity(0.85))
-                .lineSpacing(5)
+                .lineSpacing(tuning.v("introLineSpacing"))
         }
-        .padding(16)
+        .padding(tuning.v("detailCardPadding"))
         .frame(maxWidth: .infinity, alignment: .leading)
         .glassCard()
     }
