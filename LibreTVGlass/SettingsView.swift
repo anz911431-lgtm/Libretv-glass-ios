@@ -97,10 +97,10 @@ struct SettingsView: View {
             HStack(spacing: 10) {
                 Image(systemName: "leaf.fill")
                     .font(.system(size: 22))
-                    .foregroundStyle(settings.accent)
+                    .foregroundStyle(tuning.c("accentColor", fallback: settings.accent))
                 Text("拖动下面的滑块，这里实时变化")
                     .font(.system(size: 12.5 * settings.fontScale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(tuning.c("secondaryTextColor", fallback: .secondary))
                 Spacer()
                 GlassToggle(isOn: $settings.glassInteractive)
             }
@@ -109,7 +109,7 @@ struct SettingsView: View {
                 Text("玻璃透明度")
                 Spacer()
                 Text("\(Int(settings.glassOpacity * 100))%")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(tuning.c("secondaryTextColor", fallback: .secondary))
             }
             .font(.system(size: 13 * settings.fontScale))
         }
@@ -126,10 +126,10 @@ struct SettingsView: View {
                         VStack(spacing: 7) {
                             Image(systemName: preset.icon)
                                 .font(.system(size: 20))
-                                .foregroundStyle(settings.accent)
+                                .foregroundStyle(tuning.c("accentColor", fallback: settings.accent))
                             Text(preset.label)
                                 .font(.system(size: 12.5 * settings.fontScale, weight: .medium))
-                                .foregroundStyle(.primary)
+                                .foregroundStyle(tuning.c("primaryTextColor", fallback: .primary))
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 14)
@@ -153,7 +153,7 @@ struct SettingsView: View {
                             Circle()
                                 .fill(LinearGradient(colors: [option.color.opacity(0.65), option.color],
                                                      startPoint: .topLeading, endPoint: .bottomTrailing))
-                                .overlay(Circle().stroke(Color.white.opacity(0.8), lineWidth: 1))
+                                .overlay(Circle().stroke(tuning.c("themeSwatchStrokeColor", fallback: Color.white.opacity(0.8)), lineWidth: 1))
                                 .overlay(
                                     Circle().stroke(option.color,
                                                     lineWidth: settings.themeColor == option ? 2.5 : 0)
@@ -260,7 +260,7 @@ struct SettingsView: View {
             }
             Text("多档源切到对应档位播放；单档源限制峰值码率，播放页会显示当前实际分辨率与源站档位。")
                 .font(.system(size: 12.5 * settings.fontScale))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(tuning.c("secondaryTextColor", fallback: .secondary))
             toggleRow(title: "播放页清晰度角标", subtitle: "右上角显示档位与实际分辨率",
                       isOn: $settings.showQualityBadge)
             toggleRow(title: "探测播放列表", subtitle: "解析档位并收集分片/密钥域名供分流规则",
@@ -288,7 +288,7 @@ struct SettingsView: View {
                 Text("屏幕比例：\(info.ratioText)，选「本机屏幕」即按此比例排布画面。")
             }
             .font(.system(size: 12.5 * settings.fontScale))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(tuning.c("secondaryTextColor", fallback: .secondary))
             rowLabel("填充方式")
             GlassSegmented(
                 options: FillMode.allCases.map { (value: $0, label: $0.label) },
@@ -371,7 +371,7 @@ struct SettingsView: View {
             if let backupMessage {
                 Text(backupMessage)
                     .font(.system(size: 12.5 * settings.fontScale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(tuning.c("secondaryTextColor", fallback: .secondary))
             }
             Button(role: .destructive) {
                 showResetConfirm = true
@@ -397,6 +397,7 @@ struct SettingsView: View {
 
     private func rowLabel(_ text: String) -> some View {
         Text(text).font(.system(size: tuning.v("settingsRowTitleSize") * settings.fontScale))
+            .foregroundStyle(tuning.c("settingsRowTitleColor", fallback: tuning.c("primaryTextColor", fallback: .primary)))
     }
 
     private func sliderRow(title: String, valueText: String,
@@ -405,10 +406,11 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
                 Text(title).font(.system(size: tuning.v("settingsRowTitleSize") * settings.fontScale))
+                    .foregroundStyle(tuning.c("settingsRowTitleColor", fallback: tuning.c("primaryTextColor", fallback: .primary)))
                 Spacer()
                 Text(valueText)
                     .font(.system(size: 13.5 * settings.fontScale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(tuning.c("settingsRowSubColor", fallback: tuning.c("secondaryTextColor", fallback: .secondary)))
             }
             GlassSlider(value: value, range: range, step: step)
         }
@@ -419,9 +421,10 @@ struct SettingsView: View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(title).font(.system(size: tuning.v("settingsRowTitleSize") * settings.fontScale))
+                    .foregroundStyle(tuning.c("settingsRowTitleColor", fallback: tuning.c("primaryTextColor", fallback: .primary)))
                 Text(subtitle)
                     .font(.system(size: tuning.v("settingsRowSubSize") * settings.fontScale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(tuning.c("settingsRowSubColor", fallback: tuning.c("secondaryTextColor", fallback: .secondary)))
             }
             Spacer()
             GlassToggle(isOn: isOn)
@@ -463,7 +466,7 @@ struct SettingsHubView: View {
                             }
                             .buttonStyle(.plain)
                             if index < visibleSections.count - 1 || showNetwork {
-                                Divider().padding(.leading, 70)
+                                Divider().background(tuning.c("dividerColor", fallback: Color.clear)).padding(.leading, 70)
                             }
                         }
                         if showNetwork {
@@ -477,7 +480,7 @@ struct SettingsHubView: View {
                         if visibleSections.isEmpty && !showNetwork {
                             Text("没有匹配的设置")
                                 .font(.system(size: 14 * settings.fontScale))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(tuning.c("secondaryTextColor", fallback: .secondary))
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 24)
                         }
@@ -495,12 +498,12 @@ struct SettingsHubView: View {
 
     private var searchBar: some View {
         HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            Image(systemName: "magnifyingglass").foregroundStyle(tuning.c("secondaryTextColor", fallback: .secondary))
             TextField("搜索设置，如：清晰度、比例、网络", text: $searchText)
                 .autocorrectionDisabled()
             if !searchText.isEmpty {
                 Button { searchText = "" } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(tuning.c("secondaryTextColor", fallback: .secondary))
                 }
                 .buttonStyle(.plain)
             }

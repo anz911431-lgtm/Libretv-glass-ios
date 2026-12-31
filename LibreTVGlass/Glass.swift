@@ -12,32 +12,46 @@ struct NatureBackground: View {
         ZStack {
             baseGradient
             // 柔光色斑，模拟水彩晕染；模糊强度由设置控制
-            Circle()
-                .fill(settings.accent.opacity(colorScheme == .dark ? 0.28 : tuning.d("blob1Opacity")))
-                .frame(width: tuning.v("blob1Size"), height: tuning.v("blob1Size"))
-                .offset(x: -130, y: -280)
-                .blur(radius: CGFloat(settings.blurRadius) + tuning.v("blobBlurExtra1"))
-            Circle()
-                .fill(Color(red: 0.98, green: 0.85, blue: 0.55).opacity(colorScheme == .dark ? 0.16 : tuning.d("blob2Opacity")))
-                .frame(width: tuning.v("blob2Size"), height: tuning.v("blob2Size"))
-                .offset(x: 150, y: -120)
-                .blur(radius: CGFloat(settings.blurRadius) + tuning.v("blobBlurExtra2"))
-            Circle()
-                .fill(Color(red: 0.55, green: 0.80, blue: 0.72).opacity(colorScheme == .dark ? 0.18 : tuning.d("blob3Opacity")))
-                .frame(width: tuning.v("blob3Size"), height: tuning.v("blob3Size"))
-                .offset(x: 60, y: 320)
-                .blur(radius: CGFloat(settings.blurRadius) + tuning.v("blobBlurExtra3"))
-            if settings.showMountains {
+            if tuning.b("showBlob1") {
+                Circle()
+                    .fill(tuning.c("blob1Color", fallback: tuning.c("accentColor", fallback: settings.accent)).opacity(colorScheme == .dark ? tuning.d("blob1DarkOpacity") : tuning.d("blob1Opacity")))
+                    .frame(width: tuning.v("blob1Size"), height: tuning.v("blob1Size"))
+                    .offset(x: tuning.v("blob1OffsetX"), y: tuning.v("blob1OffsetY"))
+                    .blur(radius: CGFloat(settings.blurRadius) + tuning.v("blobBlurExtra1"))
+            }
+            if tuning.b("showBlob2") {
+                Circle()
+                    .fill(tuning.c("blob2Color", fallback: Color(red: 0.98, green: 0.85, blue: 0.55)).opacity(colorScheme == .dark ? tuning.d("blob2DarkOpacity") : tuning.d("blob2Opacity")))
+                    .frame(width: tuning.v("blob2Size"), height: tuning.v("blob2Size"))
+                    .offset(x: tuning.v("blob2OffsetX"), y: tuning.v("blob2OffsetY"))
+                    .blur(radius: CGFloat(settings.blurRadius) + tuning.v("blobBlurExtra2"))
+            }
+            if tuning.b("showBlob3") {
+                Circle()
+                    .fill(tuning.c("blob3Color", fallback: Color(red: 0.55, green: 0.80, blue: 0.72)).opacity(colorScheme == .dark ? tuning.d("blob3DarkOpacity") : tuning.d("blob3Opacity")))
+                    .frame(width: tuning.v("blob3Size"), height: tuning.v("blob3Size"))
+                    .offset(x: tuning.v("blob3OffsetX"), y: tuning.v("blob3OffsetY"))
+                    .blur(radius: CGFloat(settings.blurRadius) + tuning.v("blobBlurExtra3"))
+            }
+            if settings.showMountains && tuning.b("showMountainsTuning") {
                 // 森绿远山剪影（两层，近深远浅）
                 VStack {
                     Spacer()
                     ZStack(alignment: .bottom) {
-                        MountainShape(seed: 0.35)
-                            .fill(settings.accent.opacity((colorScheme == .dark ? 0.20 : 0.16) * settings.mountainOpacity * 2))
-                            .frame(height: tuning.v("mountainFarHeight"))
-                        MountainShape(seed: 0.72)
-                            .fill(settings.accent.opacity((colorScheme == .dark ? 0.30 : 0.24) * settings.mountainOpacity * 2))
-                            .frame(height: tuning.v("mountainNearHeight"))
+                        if tuning.b("showMountainFar") {
+                            MountainShape(seed: tuning.v("mountainFarSeed"),
+                                          amplitude: tuning.v("mountainFarAmplitude"),
+                                          baselineY: tuning.v("mountainFarBaselineY"))
+                                .fill(tuning.c("mountainFarColor", fallback: tuning.c("accentColor", fallback: settings.accent)).opacity((colorScheme == .dark ? tuning.d("mountainFarDarkOpacity") : tuning.d("mountainFarLightOpacity")) * settings.mountainOpacity * 2))
+                                .frame(height: tuning.v("mountainFarHeight"))
+                        }
+                        if tuning.b("showMountainNear") {
+                            MountainShape(seed: tuning.v("mountainNearSeed"),
+                                          amplitude: tuning.v("mountainNearAmplitude"),
+                                          baselineY: tuning.v("mountainNearBaselineY"))
+                                .fill(tuning.c("mountainNearColor", fallback: tuning.c("accentColor", fallback: settings.accent)).opacity((colorScheme == .dark ? tuning.d("mountainNearDarkOpacity") : tuning.d("mountainNearLightOpacity")) * settings.mountainOpacity * 2))
+                                .frame(height: tuning.v("mountainNearHeight"))
+                        }
                     }
                 }
                 .ignoresSafeArea(edges: .bottom)
@@ -48,35 +62,54 @@ struct NatureBackground: View {
 
     private var baseGradient: LinearGradient {
         let dark = colorScheme == .dark
+        let colors: [Color]
+        let defaultStart: UnitPoint
+        let defaultEnd: UnitPoint
         switch settings.backgroundStyle {
         case .watercolor:
-            return LinearGradient(
-                colors: dark
-                    ? [Color(red: 0.05, green: 0.10, blue: 0.09), Color(red: 0.08, green: 0.14, blue: 0.16)]
-                    : [Color(red: 0.96, green: 0.97, blue: 0.92), Color(red: 0.88, green: 0.94, blue: 0.89)],
-                startPoint: .topLeading, endPoint: .bottomTrailing)
+            colors = dark
+                ? [tuning.c("bgWatercolorDarkStart", fallback: Color(red: 0.05, green: 0.10, blue: 0.09)),
+                   tuning.c("bgWatercolorDarkEnd", fallback: Color(red: 0.08, green: 0.14, blue: 0.16))]
+                : [tuning.c("bgWatercolorLightStart", fallback: Color(red: 0.96, green: 0.97, blue: 0.92)),
+                   tuning.c("bgWatercolorLightEnd", fallback: Color(red: 0.88, green: 0.94, blue: 0.89))]
+            defaultStart = .topLeading; defaultEnd = .bottomTrailing
         case .meadow:
-            return LinearGradient(
-                colors: dark
-                    ? [Color(red: 0.04, green: 0.12, blue: 0.06), Color(red: 0.10, green: 0.18, blue: 0.10)]
-                    : [Color(red: 0.90, green: 0.96, blue: 0.85), Color(red: 0.78, green: 0.90, blue: 0.74)],
-                startPoint: .top, endPoint: .bottom)
+            colors = dark
+                ? [tuning.c("bgMeadowDarkStart", fallback: Color(red: 0.04, green: 0.12, blue: 0.06)),
+                   tuning.c("bgMeadowDarkEnd", fallback: Color(red: 0.10, green: 0.18, blue: 0.10))]
+                : [tuning.c("bgMeadowLightStart", fallback: Color(red: 0.90, green: 0.96, blue: 0.85)),
+                   tuning.c("bgMeadowLightEnd", fallback: Color(red: 0.78, green: 0.90, blue: 0.74))]
+            defaultStart = .top; defaultEnd = .bottom
         case .mist:
-            return LinearGradient(
-                colors: dark
-                    ? [Color(red: 0.08, green: 0.10, blue: 0.13), Color(red: 0.12, green: 0.15, blue: 0.18)]
-                    : [Color(red: 0.94, green: 0.96, blue: 0.97), Color(red: 0.86, green: 0.91, blue: 0.93)],
-                startPoint: .top, endPoint: .bottom)
+            colors = dark
+                ? [tuning.c("bgMistDarkStart", fallback: Color(red: 0.08, green: 0.10, blue: 0.13)),
+                   tuning.c("bgMistDarkEnd", fallback: Color(red: 0.12, green: 0.15, blue: 0.18))]
+                : [tuning.c("bgMistLightStart", fallback: Color(red: 0.94, green: 0.96, blue: 0.97)),
+                   tuning.c("bgMistLightEnd", fallback: Color(red: 0.86, green: 0.91, blue: 0.93))]
+            defaultStart = .top; defaultEnd = .bottom
         case .night:
-            return LinearGradient(
-                colors: [Color(red: 0.03, green: 0.07, blue: 0.08), Color(red: 0.06, green: 0.12, blue: 0.11)],
-                startPoint: .topLeading, endPoint: .bottomTrailing)
+            colors = [tuning.c("bgNightStart", fallback: Color(red: 0.03, green: 0.07, blue: 0.08)),
+                      tuning.c("bgNightEnd", fallback: Color(red: 0.06, green: 0.12, blue: 0.11))]
+            defaultStart = .topLeading; defaultEnd = .bottomTrailing
         case .plain:
-            return LinearGradient(
-                colors: dark ? [Color.black, Color.black]
-                             : [Color(red: 0.98, green: 0.98, blue: 0.96), Color(red: 0.98, green: 0.98, blue: 0.96)],
-                startPoint: .top, endPoint: .bottom)
+            let plain = dark
+                ? tuning.c("bgPlainDark", fallback: Color.black)
+                : tuning.c("bgPlainLight", fallback: Color(red: 0.98, green: 0.98, blue: 0.96))
+            colors = [plain, plain]
+            defaultStart = .top; defaultEnd = .bottom
         }
+        let points: (UnitPoint, UnitPoint)
+        switch tuning.choice("gradientDirection") {
+        case 1: points = (.top, .bottom)
+        case 2: points = (.topLeading, .bottomTrailing)
+        case 3: points = (.leading, .trailing)
+        case 4: points = (.bottom, .top)
+        case 5: points = (.topTrailing, .bottomLeading)
+        case 6: points = (UnitPoint(x: tuning.v("gradientStartX"), y: tuning.v("gradientStartY")),
+                          UnitPoint(x: tuning.v("gradientEndX"), y: tuning.v("gradientEndY")))
+        default: points = (defaultStart, defaultEnd)
+        }
+        return LinearGradient(colors: colors, startPoint: points.0, endPoint: points.1)
     }
 }
 
@@ -91,17 +124,34 @@ struct GlassCardModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: settings.radius, style: .continuous)
+        let baseColor = colorScheme == .dark
+            ? tuning.c("glassBaseDarkColor", fallback: Color.black)
+            : tuning.c("glassBaseLightColor", fallback: Color.white)
+        if tuning.choice("glassStyle") == 3 {
+            return AnyView(
+                content
+                    .background(baseColor.opacity(max(settings.glassOpacity, 0.55)), in: shape)
+                    .overlay(shape.stroke(tuning.c("glassStrokeStartColor", fallback: Color.white)
+                        .opacity(tuning.b("showGlassStroke") ? tuning.d("glassStrokeOpacity") : 0),
+                        lineWidth: tuning.v("glassStrokeWidth")))
+                    .shadow(color: tuning.c("glassShadowColor", fallback: Color.black)
+                        .opacity(tuning.b("showGlassShadow")
+                                 ? (colorScheme == .dark ? tuning.d("glassShadowDarkOpacity") : tuning.d("glassShadowOpacity")) : 0),
+                        radius: tuning.v("glassShadowRadius"),
+                        x: tuning.v("glassShadowOffsetX"), y: tuning.v("glassShadowOffsetY"))
+            )
+        }
         #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
+        if #available(iOS 26.0, *), tuning.choice("glassStyle") != 2 {
             return AnyView(
                 content
                     .background(
-                        Color.white
+                        baseColor
                             .opacity(max(0, settings.glassOpacity - 0.45)),
                         in: shape
                     )
                     .glassEffect(
-                        (interactive && settings.glassInteractive)
+                        (interactive && settings.glassInteractive && tuning.b("glassInteractiveTuning"))
                             ? Glass.regular.interactive()
                             : Glass.regular,
                         in: shape
@@ -113,21 +163,25 @@ struct GlassCardModifier: ViewModifier {
             content
                 .background(.ultraThinMaterial, in: shape)
                 .background(
-                    (colorScheme == .dark ? Color.black : Color.white)
+                    baseColor
                         .opacity(settings.glassOpacity * 0.35),
                     in: shape
                 )
                 .overlay(
                     shape.stroke(
                         LinearGradient(
-                            colors: [Color.white.opacity(tuning.d("glassStrokeOpacity")), Color.white.opacity(0.12),
-                                     settings.accent.opacity(0.25)],
+                            colors: [tuning.c("glassStrokeStartColor", fallback: Color.white).opacity(tuning.b("showGlassStroke") ? tuning.d("glassStrokeOpacity") : 0),
+                                     tuning.c("glassStrokeMidColor", fallback: Color.white.opacity(0.12))
+                                         .opacity(tuning.b("showGlassStroke") ? 1 : 0),
+                                     tuning.c("glassStrokeAccentColor", fallback: tuning.c("accentColor", fallback: settings.accent).opacity(0.25))
+                                         .opacity(tuning.b("showGlassStroke") ? 1 : 0)],
                             startPoint: .topLeading, endPoint: .bottomTrailing),
-                        lineWidth: 1
+                        lineWidth: tuning.v("glassStrokeWidth")
                     )
                 )
-                .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.35 : tuning.d("glassShadowOpacity")),
-                        radius: tuning.v("glassShadowRadius"), x: 0, y: 6)
+                .shadow(color: tuning.c("glassShadowColor", fallback: Color.black).opacity(tuning.b("showGlassShadow") ? (colorScheme == .dark ? tuning.d("glassShadowDarkOpacity") : tuning.d("glassShadowOpacity")) : 0),
+                        radius: tuning.v("glassShadowRadius"),
+                        x: tuning.v("glassShadowOffsetX"), y: tuning.v("glassShadowOffsetY"))
         )
     }
 }
@@ -145,19 +199,26 @@ extension View {
     }
 
     /// iOS 26 原生液态玻璃圆形按钮（interactive 按压形变），低版本 material 兜底
-    @ViewBuilder
     func liquidGlassCircle() -> some View {
+        modifier(LiquidGlassCircleModifier())
+    }
+}
+
+struct LiquidGlassCircleModifier: ViewModifier {
+    @EnvironmentObject private var tuning: TuningStore
+
+    func body(content: Content) -> some View {
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
-            self.glassEffect(Glass.regular.interactive(), in: Circle())
-        } else {
-            self.background(.ultraThinMaterial, in: Circle())
-                .overlay(Circle().stroke(Color.white.opacity(0.5), lineWidth: 0.5))
+            return AnyView(content.glassEffect(Glass.regular.interactive(), in: Circle()))
         }
-        #else
-        self.background(.ultraThinMaterial, in: Circle())
-            .overlay(Circle().stroke(Color.white.opacity(0.5), lineWidth: 0.5))
         #endif
+        return AnyView(
+            content.background(.ultraThinMaterial, in: Circle())
+                .overlay(Circle().stroke(
+                    tuning.c("liquidCircleStrokeColor", fallback: Color.white.opacity(0.5)),
+                    lineWidth: tuning.v("liquidCircleStrokeWidth")))
+        )
     }
 }
 
@@ -188,12 +249,12 @@ struct GlassSlider: View {
             ZStack(alignment: .leading) {
                 // 轨道
                 Capsule()
-                    .fill(Color.primary.opacity(0.10))
+                    .fill(tuning.c("sliderTrackColor", fallback: tuning.c("primaryTextColor", fallback: .primary).opacity(0.10)))
                     .frame(height: tuning.v("glassSliderTrack"))
-                    .overlay(Capsule().stroke(Color.white.opacity(0.35), lineWidth: 0.5))
+                    .overlay(Capsule().stroke(tuning.b("showSliderStroke") ? tuning.c("sliderTrackStrokeColor", fallback: Color.white.opacity(0.35)) : Color.clear, lineWidth: tuning.v("sliderTrackStrokeWidth")))
                 // 已填充部分
                 Capsule()
-                    .fill(LinearGradient(colors: [settings.accent.opacity(0.75), settings.accent],
+                    .fill(LinearGradient(colors: [tuning.c("sliderFillStartColor", fallback: tuning.c("accentColor", fallback: settings.accent).opacity(0.75)), tuning.c("sliderFillEndColor", fallback: tuning.c("accentColor", fallback: settings.accent))],
                                          startPoint: .leading, endPoint: .trailing))
                     .frame(width: thumbWidth / 2 + travel * fraction, height: tuning.v("glassSliderTrack"))
                 // 玻璃滑块头：折射高光 + 边缘光
@@ -202,14 +263,15 @@ struct GlassSlider: View {
                     .overlay(
                         Capsule().fill(
                             RadialGradient(
-                                colors: [Color.white.opacity(0.95), Color.white.opacity(0.15),
-                                         settings.accent.opacity(0.20)],
+                                colors: [tuning.c("sliderThumbHighlightColor", fallback: Color.white.opacity(0.95)),
+                                         tuning.c("sliderThumbMidColor", fallback: Color.white.opacity(0.15)),
+                                         tuning.c("sliderThumbAccentColor", fallback: tuning.c("accentColor", fallback: settings.accent).opacity(0.20))],
                                 center: UnitPoint(x: 0.32, y: 0.28),
                                 startRadius: 1, endRadius: thumbWidth * 0.75)
                         )
                     )
-                    .overlay(Capsule().stroke(Color.white.opacity(0.85), lineWidth: 1))
-                    .shadow(color: Color.black.opacity(0.22), radius: dragging ? 10 : 5, x: 0, y: 3)
+                    .overlay(Capsule().stroke(tuning.b("showSliderStroke") ? tuning.c("sliderThumbStrokeColor", fallback: Color.white.opacity(0.85)) : Color.clear, lineWidth: tuning.v("sliderThumbStrokeWidth")))
+                    .shadow(color: tuning.b("showSliderShadow") ? tuning.c("sliderShadowColor", fallback: Color.black.opacity(0.22)) : Color.clear, radius: dragging ? tuning.v("sliderShadowDragRadius") : tuning.v("sliderShadowRadius"), x: 0, y: tuning.v("sliderShadowOffsetY"))
                     .frame(width: thumbWidth, height: thumbHeight)
                     .offset(x: travel * fraction)
                     .animation(.spring(response: 0.32, dampingFraction: 0.72), value: dragging)
@@ -250,25 +312,25 @@ struct GlassToggle: View {
             ZStack(alignment: isOn ? .trailing : .leading) {
                 Capsule()
                     .fill(isOn
-                          ? LinearGradient(colors: [settings.accent.opacity(0.80), settings.accent],
+                          ? LinearGradient(colors: [tuning.c("toggleOnStartColor", fallback: tuning.c("accentColor", fallback: settings.accent).opacity(0.80)), tuning.c("toggleOnEndColor", fallback: tuning.c("accentColor", fallback: settings.accent))],
                                            startPoint: .leading, endPoint: .trailing)
-                          : LinearGradient(colors: [Color.primary.opacity(0.14), Color.primary.opacity(0.10)],
+                          : LinearGradient(colors: [tuning.c("toggleOffStartColor", fallback: tuning.c("primaryTextColor", fallback: .primary).opacity(0.14)), tuning.c("toggleOffEndColor", fallback: tuning.c("primaryTextColor", fallback: .primary).opacity(0.10))],
                                            startPoint: .leading, endPoint: .trailing))
-                    .overlay(Capsule().stroke(Color.white.opacity(0.40), lineWidth: 0.5))
+                    .overlay(Capsule().stroke(tuning.b("showToggleStroke") ? tuning.c("toggleStrokeColor", fallback: Color.white.opacity(0.40)) : Color.clear, lineWidth: tuning.v("toggleStrokeWidth")))
                     .frame(width: tuning.v("toggleWidth"), height: tuning.v("toggleHeight"))
                 Circle()
                     .fill(.ultraThinMaterial)
                     .overlay(
                         Circle().fill(
-                            RadialGradient(colors: [Color.white.opacity(0.95), Color.white.opacity(0.20)],
+                            RadialGradient(colors: [tuning.c("toggleKnobHighlightColor", fallback: Color.white.opacity(0.95)), tuning.c("toggleKnobMidColor", fallback: Color.white.opacity(0.20))],
                                            center: UnitPoint(x: 0.32, y: 0.28),
                                            startRadius: 1, endRadius: 20)
                         )
                     )
-                    .overlay(Circle().stroke(Color.white.opacity(0.85), lineWidth: 1))
-                    .shadow(color: Color.black.opacity(0.20), radius: 4, x: 0, y: 2)
+                    .overlay(Circle().stroke(tuning.b("showToggleStroke") ? tuning.c("toggleKnobStrokeColor", fallback: Color.white.opacity(0.85)) : Color.clear, lineWidth: tuning.v("toggleKnobStrokeWidth")))
+                    .shadow(color: tuning.b("showToggleShadow") ? tuning.c("toggleShadowColor", fallback: Color.black.opacity(0.20)) : Color.clear, radius: tuning.v("toggleShadowRadius"), x: 0, y: 2)
                     .frame(width: tuning.v("toggleKnob"), height: tuning.v("toggleKnob"))
-                    .padding(.horizontal, 3)
+                    .padding(.horizontal, tuning.v("toggleKnobPadding"))
             }
         }
         .buttonStyle(.plain)
@@ -285,7 +347,7 @@ struct GlassSegmented<T: Hashable>: View {
     @Binding var selection: T
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: tuning.v("segmentedSpacing")) {
             ForEach(options, id: \.value) { option in
                 Button {
                     withAnimation(.spring(response: 0.35, dampingFraction: 0.78)) {
@@ -293,22 +355,22 @@ struct GlassSegmented<T: Hashable>: View {
                     }
                 } label: {
                     Text(option.label)
-                        .font(.system(size: tuning.v("segmentedFontSize") * settings.fontScale, weight: selection == option.value ? .semibold : .regular))
-                        .foregroundStyle(selection == option.value ? Color.white : Color.primary.opacity(0.75))
+                        .font(.system(size: tuning.v("segmentedFontSize") * settings.fontScale, weight: selection == option.value ? tuning.weight("segmentedSelectedWeight") : tuning.weight("segmentedWeight")))
+                        .foregroundStyle(selection == option.value ? tuning.c("segmentedSelectedTextColor", fallback: Color.white) : tuning.c("segmentedTextColor", fallback: tuning.c("primaryTextColor", fallback: .primary).opacity(0.75)))
                         .padding(.horizontal, tuning.v("segmentedPadH"))
                         .padding(.vertical, tuning.v("segmentedPadV"))
                         .background(
                             Capsule().fill(selection == option.value
-                                           ? settings.accent
+                                           ? tuning.c("segmentedSelectedBgColor", fallback: tuning.c("accentColor", fallback: settings.accent))
                                            : Color.clear)
                         )
                 }
                 .buttonStyle(.plain)
             }
         }
-        .padding(4)
+        .padding(tuning.v("segmentedContainerPadding"))
         .background(.ultraThinMaterial, in: Capsule())
-        .overlay(Capsule().stroke(Color.white.opacity(0.40), lineWidth: 0.5))
+        .overlay(Capsule().stroke(tuning.b("showSegmentedStroke") ? tuning.c("segmentedStrokeColor", fallback: Color.white.opacity(0.40)) : Color.clear, lineWidth: tuning.v("segmentedStrokeWidth")))
     }
 }
 
@@ -321,19 +383,19 @@ struct GlassButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: tuning.v("buttonFontSize") * settings.fontScale, weight: .semibold))
-            .foregroundStyle(prominent ? Color.white : settings.accent)
+            .font(.system(size: tuning.v("buttonFontSize") * settings.fontScale, weight: tuning.weight("buttonWeight")))
+            .foregroundStyle(prominent ? tuning.c("buttonProminentTextColor", fallback: Color.white) : tuning.c("buttonTextColor", fallback: tuning.c("accentColor", fallback: settings.accent)))
             .padding(.horizontal, tuning.v("buttonPadH"))
             .padding(.vertical, tuning.v("buttonPadV"))
             .background(
                 Capsule().fill(prominent
                                ? AnyShapeStyle(LinearGradient(
-                                    colors: [settings.accent.opacity(0.85), settings.accent],
+                                    colors: [tuning.c("buttonGradientStartColor", fallback: tuning.c("accentColor", fallback: settings.accent).opacity(0.85)), tuning.c("buttonGradientEndColor", fallback: tuning.c("accentColor", fallback: settings.accent))],
                                     startPoint: .leading, endPoint: .trailing))
                                : AnyShapeStyle(.ultraThinMaterial))
             )
-            .overlay(Capsule().stroke(Color.white.opacity(0.45), lineWidth: 0.5))
-            .shadow(color: Color.black.opacity(0.14), radius: 8, x: 0, y: 4)
+            .overlay(Capsule().stroke(tuning.b("showButtonStroke") ? tuning.c("buttonStrokeColor", fallback: Color.white.opacity(0.45)) : Color.clear, lineWidth: tuning.v("buttonStrokeWidth")))
+            .shadow(color: tuning.b("showButtonShadow") ? tuning.c("buttonShadowColor", fallback: Color.black.opacity(0.14)) : Color.clear, radius: tuning.v("buttonShadowRadius"), x: 0, y: tuning.v("buttonShadowOffsetY"))
             .scaleEffect(configuration.isPressed ? tuning.v("buttonPressedScale") : 1)
             .animation(.spring(response: 0.30, dampingFraction: 0.70), value: configuration.isPressed)
     }
@@ -345,8 +407,12 @@ struct SectionTitle: View {
     var text: String
     var body: some View {
         Text(text)
-            .font(.system(size: tuning.v("sectionTitleSize") * settings.fontScale, weight: .bold, design: .rounded))
-            .foregroundStyle(.primary)
+            .font(.system(size: tuning.v("sectionTitleSize") * settings.fontScale,
+                          weight: tuning.weight("sectionTitleWeight"),
+                          design: tuning.fontDesign("sectionTitleDesign")))
+            .tracking(tuning.v("sectionTitleTracking"))
+            .multilineTextAlignment(tuning.textAlignment("sectionTitleAlignment"))
+            .foregroundStyle(tuning.c("sectionTitleColor", fallback: tuning.c("primaryTextColor", fallback: .primary)))
     }
 }
 
@@ -358,16 +424,23 @@ struct EmptyStateView: View {
     var message: String
 
     var body: some View {
-        VStack(spacing: tuning.v("emptySpacing")) {
-            Image(systemName: icon)
-                .font(.system(size: tuning.v("emptyIconSize")))
-                .foregroundStyle(settings.accent.opacity(0.75))
+        VStack(alignment: tuning.horizontalAlignment("emptyAlignment"),
+               spacing: tuning.v("emptySpacing")) {
+            if tuning.b("showEmptyIcon") {
+                Image(systemName: icon)
+                    .font(.system(size: tuning.v("emptyIconSize")))
+                    .foregroundStyle(tuning.c("emptyIconColor", fallback: tuning.c("accentColor", fallback: settings.accent).opacity(0.75)))
+            }
             Text(title)
-                .font(.system(size: tuning.v("emptyTitleSize") * settings.fontScale, weight: .semibold))
+                .font(.system(size: tuning.v("emptyTitleSize") * settings.fontScale,
+                              weight: tuning.weight("emptyTitleWeight")))
+                .foregroundStyle(tuning.c("emptyTitleColor", fallback: tuning.c("primaryTextColor", fallback: .primary)))
+                .multilineTextAlignment(tuning.textAlignment("emptyAlignment"))
             Text(message)
                 .font(.system(size: tuning.v("emptyMessageSize") * settings.fontScale))
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
+                .foregroundStyle(tuning.c("emptyMessageColor", fallback: tuning.c("secondaryTextColor", fallback: .secondary)))
+                .lineSpacing(tuning.v("emptyMessageLineSpacing"))
+                .multilineTextAlignment(tuning.textAlignment("emptyAlignment"))
         }
         .padding(tuning.v("emptyPadding"))
         .frame(maxWidth: .infinity)
@@ -379,24 +452,30 @@ struct EmptyStateView: View {
 /// 远山剪影形状：平滑的山脊曲线
 struct MountainShape: Shape {
     var seed: CGFloat = 0.5
+    var amplitude: CGFloat = 1
+    var baselineY: CGFloat = 0
     func path(in rect: CGRect) -> Path {
         var path = Path()
         let w = rect.width
         let h = rect.height
+        // 起伏幅度以底部为锚缩放，基线整体上下平移；默认 1/0 与原形状一致
+        func point(_ x: CGFloat, _ yFraction: CGFloat) -> CGPoint {
+            CGPoint(x: w * x, y: h - (h - h * yFraction) * amplitude + baselineY)
+        }
         path.move(to: CGPoint(x: 0, y: h))
-        path.addLine(to: CGPoint(x: 0, y: h * (0.55 + seed * 0.1)))
-        path.addCurve(to: CGPoint(x: w * 0.28, y: h * (0.22 + seed * 0.12)),
-                      control1: CGPoint(x: w * 0.10, y: h * 0.45),
-                      control2: CGPoint(x: w * 0.18, y: h * 0.30))
-        path.addCurve(to: CGPoint(x: w * 0.55, y: h * (0.48 - seed * 0.08)),
-                      control1: CGPoint(x: w * 0.38, y: h * 0.18),
-                      control2: CGPoint(x: w * 0.45, y: h * 0.42))
-        path.addCurve(to: CGPoint(x: w * 0.82, y: h * (0.18 + seed * 0.10)),
-                      control1: CGPoint(x: w * 0.65, y: h * 0.52),
-                      control2: CGPoint(x: w * 0.72, y: h * 0.26))
-        path.addCurve(to: CGPoint(x: w, y: h * 0.50),
-                      control1: CGPoint(x: w * 0.90, y: h * 0.22),
-                      control2: CGPoint(x: w * 0.95, y: h * 0.40))
+        path.addLine(to: point(0, 0.55 + seed * 0.1))
+        path.addCurve(to: point(0.28, 0.22 + seed * 0.12),
+                      control1: point(0.10, 0.45),
+                      control2: point(0.18, 0.30))
+        path.addCurve(to: point(0.55, 0.48 - seed * 0.08),
+                      control1: point(0.38, 0.18),
+                      control2: point(0.45, 0.42))
+        path.addCurve(to: point(0.82, 0.18 + seed * 0.10),
+                      control1: point(0.65, 0.52),
+                      control2: point(0.72, 0.26))
+        path.addCurve(to: point(1, 0.50),
+                      control1: point(0.90, 0.22),
+                      control2: point(0.95, 0.40))
         path.addLine(to: CGPoint(x: w, y: h))
         path.closeSubpath()
         return path

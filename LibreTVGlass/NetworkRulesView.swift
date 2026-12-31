@@ -5,6 +5,7 @@ import SwiftUI
 struct NetworkRulesView: View {
     @EnvironmentObject private var store: AppStore
     @EnvironmentObject private var settings: SettingsStore
+    @EnvironmentObject private var tuning: TuningStore
     @State private var copiedRule: String? = nil
     @State private var checkedRules: Set<String> = []
     @State private var probing = false
@@ -47,7 +48,7 @@ struct NetworkRulesView: View {
             SectionTitle(text: "接口代理（推荐，免开关 VPN）")
             Text("源站接口直连常被断开、播放分片却要直连，这是来回开关代理的根源。开启后只有搜片/测活/详情请求走你填的 HTTP/SOCKS5 代理，播放始终直连，小火箭可以一直关着。需要一个能直连访问的代理端点（如自建服务器的 SOCKS5/HTTP 服务）；订阅节点的 SS/VMess 等协议 App 本身不支持。")
                 .font(.system(size: 13 * settings.fontScale))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(tuning.c("secondaryTextColor", fallback: .secondary))
             Toggle("启用接口代理", isOn: $apiProxyEnabled)
                 .font(.system(size: 14.5 * settings.fontScale))
             if apiProxyEnabled {
@@ -90,12 +91,12 @@ struct NetworkRulesView: View {
                     if let proxyTestMessage {
                         Text(proxyTestMessage)
                             .font(.system(size: 12.5 * settings.fontScale))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(tuning.c("secondaryTextColor", fallback: .secondary))
                     }
                 }
                 Text("测试会经代理请求一次出口 IP 接口；通过后再去「源管理」测活。密码存系统钥匙串，不进备份。")
                     .font(.system(size: 12 * settings.fontScale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(tuning.c("secondaryTextColor", fallback: .secondary))
             }
         }
         .padding(15)
@@ -152,7 +153,7 @@ struct NetworkRulesView: View {
             if let probeMessage {
                 Text(probeMessage)
                     .font(.system(size: 12.5 * settings.fontScale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(tuning.c("secondaryTextColor", fallback: .secondary))
             }
         }
         .padding(16)
@@ -167,12 +168,12 @@ struct NetworkRulesView: View {
                 Spacer()
                 Text("\(rules.count) 条")
                     .font(.system(size: 12.5))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(tuning.c("secondaryTextColor", fallback: .secondary))
             }
             if rules.isEmpty {
                 Text("还没有可生成规则的域名。先添加影视源，并打开任意影片详情，App 会自动收集源站与播放 CDN 域名。")
                     .font(.system(size: 13 * settings.fontScale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(tuning.c("secondaryTextColor", fallback: .secondary))
             } else {
                 ForEach(rules, id: \.self) { rule in
                     HStack(spacing: 10) {
@@ -186,7 +187,8 @@ struct NetworkRulesView: View {
                             Image(systemName: checkedRules.contains(rule)
                                   ? "checkmark.square.fill" : "square")
                                 .foregroundStyle(checkedRules.contains(rule)
-                                                 ? settings.accent : .secondary)
+                                                 ? tuning.c("networkCheckedColor", fallback: tuning.c("accentColor", fallback: settings.accent))
+                                                 : tuning.c("networkUncheckedColor", fallback: tuning.c("secondaryTextColor", fallback: .secondary)))
                         }
                         .buttonStyle(.plain)
                         Text(rule)
@@ -199,7 +201,7 @@ struct NetworkRulesView: View {
                             copiedRule = rule
                         }
                         .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(settings.accent)
+                        .foregroundStyle(tuning.c("accentColor", fallback: settings.accent))
                         .buttonStyle(.plain)
                     }
                     .padding(.vertical, 4)
@@ -228,19 +230,19 @@ struct NetworkRulesView: View {
                 if !store.discoveredHosts.isEmpty {
                     Button("清空探测记录") { store.clearDiscoveredHosts() }
                         .font(.system(size: 12.5))
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(tuning.c("warningColor", fallback: .orange))
                         .buttonStyle(.plain)
                 }
             }
             if store.directHosts.isEmpty {
                 Text("暂无。添加源后这里会出现源站域名，打开详情/播放后会补上分片与密钥 CDN 域名。")
                     .font(.system(size: 13 * settings.fontScale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(tuning.c("secondaryTextColor", fallback: .secondary))
             } else {
                 ForEach(store.directHosts, id: \.self) { host in
                     Text(host)
                         .font(.system(size: 12.5, design: .monospaced))
-                        .foregroundStyle(.primary.opacity(0.8))
+                        .foregroundStyle(tuning.c("networkCodeColor", fallback: tuning.c("primaryTextColor", fallback: .primary).opacity(0.8)))
                 }
             }
         }
@@ -252,7 +254,7 @@ struct NetworkRulesView: View {
     private func stepText(_ text: String) -> some View {
         Text(text)
             .font(.system(size: 13.5 * settings.fontScale))
-            .foregroundStyle(.primary.opacity(0.85))
+            .foregroundStyle(tuning.c("primaryTextColor", fallback: .primary).opacity(0.85))
             .lineSpacing(4)
     }
 

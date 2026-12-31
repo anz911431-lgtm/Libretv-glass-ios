@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 struct SourcesView: View {
     @EnvironmentObject private var store: AppStore
     @EnvironmentObject private var settings: SettingsStore
+    @EnvironmentObject private var tuning: TuningStore
 
     @State private var editingSource: MediaSource? = nil
     @State private var showingAdd = false
@@ -23,7 +24,7 @@ struct SourcesView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     Text("填入你有权使用的 Apple CMS V10 接口地址，形如 https://example.invalid/api.php/provide/vod/ 。本 App 不内置任何影视源。")
                         .font(.system(size: 13 * settings.fontScale))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(tuning.c("secondaryTextColor", fallback: .secondary))
 
                     // 整体大玻璃框：源列表、添加与备份都在一个大框内，
                     // 条目之间以分隔线分开
@@ -36,12 +37,12 @@ struct SourcesView: View {
                         } else {
                             ForEach(Array(store.sources.enumerated()), id: \.element.id) { index, source in
                                 if index > 0 {
-                                    Divider().padding(.leading, 16)
+                                    Divider().background(tuning.c("dividerColor", fallback: Color.clear)).padding(.leading, tuning.v("sourceDividerLeading"))
                                 }
                                 sourceRow(source)
                             }
                         }
-                        Divider().padding(.leading, 16)
+                        Divider().background(tuning.c("dividerColor", fallback: Color.clear)).padding(.leading, tuning.v("sourceDividerLeading"))
                         Button {
                             showingAdd = true
                         } label: {
@@ -50,7 +51,7 @@ struct SourcesView: View {
                         }
                         .buttonStyle(GlassButtonStyle(prominent: true))
                         .padding(14)
-                        Divider().padding(.leading, 16)
+                        Divider().background(tuning.c("dividerColor", fallback: Color.clear)).padding(.leading, tuning.v("sourceDividerLeading"))
                         HStack(spacing: 10) {
                             Button {
                                 exportPassword = ""
@@ -74,7 +75,7 @@ struct SourcesView: View {
                     .glassCard()
                     Text("备份包含全部源、收藏与观看历史，导出时用密码加密。换签名或重装前先导出，装好后导入即可恢复。")
                         .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(tuning.c("secondaryTextColor", fallback: .secondary))
                 }
                 .padding(16)
                 .padding(.bottom, 24)
@@ -189,22 +190,27 @@ struct SourcesView: View {
     }
 
     private func sourceRow(_ source: MediaSource) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: tuning.v("sourceRowSpacing")) {
             HStack(spacing: 10) {
-                Circle()
-                    .fill(statusColor(source))
-                    .frame(width: 10, height: 10)
+                if tuning.b("showSourceStatusDot") {
+                    Circle()
+                        .fill(statusColor(source))
+                        .frame(width: tuning.v("sourceStatusDotSize"),
+                               height: tuning.v("sourceStatusDotSize"))
+                }
                 VStack(alignment: .leading, spacing: 3) {
                     Text(source.name)
-                        .font(.system(size: 15.5 * settings.fontScale, weight: .semibold))
+                        .font(.system(size: 15.5 * settings.fontScale,
+                                      weight: tuning.weight("sourceTitleWeight")))
+                        .foregroundStyle(tuning.c("sourceTitleColor", fallback: tuning.c("primaryTextColor", fallback: .primary)))
                     Text(source.apiURL)
                         .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(tuning.c("sourceDetailColor", fallback: tuning.c("secondaryTextColor", fallback: .secondary)))
                         .lineLimit(1)
                     if let message = source.lastCheckMessage {
                         Text(message)
                             .font(.system(size: 11.5))
-                            .foregroundStyle(source.lastCheckOK == true ? settings.accent : .orange)
+                            .foregroundStyle(source.lastCheckOK == true ? tuning.c("accentColor", fallback: settings.accent) : tuning.c("sourceStatusFailColor", fallback: Color.orange))
                             .lineLimit(2)
                     }
                 }
@@ -249,15 +255,20 @@ struct SourcesView: View {
             }
         }
         .padding(14)
-        .opacity(source.enabled ? 1 : 0.55)
+        .opacity(source.enabled ? 1 : tuning.d("sourceDisabledOpacity"))
     }
 
     private func statusColor(_ source: MediaSource) -> Color {
-        guard source.enabled else { return .gray }
+        guard source.enabled else {
+            return tuning.c("sourceStatusDisabledColor", fallback: Color.gray)
+        }
         switch source.lastCheckOK {
-        case .some(true): return .green
-        case .some(false): return .orange
-        case .none: return .gray.opacity(0.6)
+        case .some(true):
+            return tuning.c("sourceStatusOkColor", fallback: Color.green)
+        case .some(false):
+            return tuning.c("sourceStatusFailColor", fallback: Color.orange)
+        case .none:
+            return tuning.c("sourceStatusUnknownColor", fallback: Color.gray.opacity(0.6))
         }
     }
 
@@ -277,6 +288,7 @@ struct SourcesView: View {
 struct SourceEditView: View {
     @EnvironmentObject private var store: AppStore
     @EnvironmentObject private var settings: SettingsStore
+    @EnvironmentObject private var tuning: TuningStore
     @Environment(\.dismiss) private var dismiss
 
     var source: MediaSource?
@@ -300,7 +312,7 @@ struct SourceEditView: View {
                             Label(testMessage,
                                   systemImage: testOK == true ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
                                 .font(.system(size: 13.5))
-                                .foregroundStyle(testOK == true ? settings.accent : .orange)
+                                .foregroundStyle(testOK == true ? tuning.c("accentColor", fallback: settings.accent) : tuning.c("sourceStatusFailColor", fallback: Color.orange))
                         }
                         HStack(spacing: 12) {
                             Button {
@@ -323,7 +335,7 @@ struct SourceEditView: View {
                         }
                         Text("提示：接口地址通常以 /api.php/provide/vod/ 结尾。请只添加你有权使用的接口。")
                             .font(.system(size: 12.5))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(tuning.c("secondaryTextColor", fallback: .secondary))
                     }
                     .padding(18)
                 }

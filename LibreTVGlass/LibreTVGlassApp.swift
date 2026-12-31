@@ -26,7 +26,7 @@ struct LibreTVGlassApp: App {
                 .environmentObject(store)
                 .environmentObject(settings)
                 .environmentObject(tuning)
-                .tint(settings.accent)
+                .tint(tuning.c("accentColor", fallback: settings.accent))
                 .preferredColorScheme(settings.appearance.colorScheme)
         }
     }
@@ -75,11 +75,16 @@ struct ContentView: View {
             NatureBackground()
             VStack(spacing: tuning.v("launchSpacing")) {
                 Image(systemName: "tv")
-                    .font(.system(size: tuning.v("launchIconSize"), weight: .light))
-                    .foregroundStyle(settings.accent)
+                    .font(.system(size: tuning.v("launchIconSize"),
+                                  weight: tuning.weight("launchIconWeight")))
+                    .foregroundStyle(tuning.c("launchIconColor", fallback: tuning.c("accentColor", fallback: settings.accent)))
                 Text("LibreTV Glass")
-                    .font(.system(size: tuning.v("launchTitleSize"), weight: .semibold))
-                ProgressView()
+                    .font(.system(size: tuning.v("launchTitleSize"),
+                                  weight: tuning.weight("launchTitleWeight")))
+                    .foregroundStyle(tuning.c("launchTitleColor", fallback: tuning.c("primaryTextColor", fallback: .primary)))
+                if tuning.b("showLaunchProgress") {
+                    ProgressView()
+                }
             }
         }
     }
@@ -118,7 +123,7 @@ struct ContentView: View {
                 .tabItem { tabLabel(.mine) }
                 .tag(AppTab.mine)
         }
-        .tint(settings.accent)
+        .tint(tuning.c("tabSelectedColor", fallback: tuning.c("accentColor", fallback: settings.accent)))
     }
 
     /// 底栏图标统一空心描边：预渲染为模板 UIImage 再交给 tabItem，
@@ -126,18 +131,39 @@ struct ContentView: View {
     /// 标签栏环境强制的填充变体），选中/未选中只靠 tint 颜色区分
     private func tabLabel(_ tab: AppTab) -> some View {
         Label {
-            Text(tab.title)
+            if tuning.b("showTabLabels") {
+                Text(tab.title)
+            }
         } icon: {
-            Image(uiImage: Self.tabIconImage(tab.icon, size: tuning.v("tabIconSize")))
+            Image(uiImage: Self.tabIconImage(tab.icon, size: tuning.v("tabIconSize"),
+                                             weight: tuning.choice("tabIconWeight")))
+        }
+        .onAppear { applyTabUnselectedColor() }
+        .onChange(of: tuning.colorValues["tabUnselectedColor"]) { _, _ in
+            applyTabUnselectedColor()
+        }
+    }
+
+    /// 底栏未选中色无 SwiftUI API，走 UITabBar 外观；未覆盖时恢复系统默认
+    private func applyTabUnselectedColor() {
+        if let rgba = tuning.colorValues["tabUnselectedColor"], rgba.count == 4 {
+            UITabBar.appearance().unselectedItemTintColor = UIColor(
+                red: rgba[0], green: rgba[1], blue: rgba[2], alpha: rgba[3])
+        } else {
+            UITabBar.appearance().unselectedItemTintColor = nil
         }
     }
 
     private static var tabIconCache: [String: UIImage] = [:]
 
-    private static func tabIconImage(_ name: String, size: CGFloat) -> UIImage {
-        let cacheKey = "\(name)-\(Int(size * 2))"
+    private static func tabIconImage(_ name: String, size: CGFloat, weight: Int) -> UIImage {
+        let cacheKey = "\(name)-\(Int(size * 2))-\(weight)"
         if let cached = tabIconCache[cacheKey] { return cached }
-        let config = UIImage.SymbolConfiguration(pointSize: size, weight: .regular)
+        let weights: [UIImage.SymbolWeight] = [.ultraLight, .thin, .light, .regular,
+                                               .medium, .semibold, .bold, .heavy, .black]
+        let config = UIImage.SymbolConfiguration(
+            pointSize: size,
+            weight: weights.indices.contains(weight) ? weights[weight] : .regular)
         let image = UIImage(systemName: name, withConfiguration: config)?
             .withRenderingMode(.alwaysTemplate) ?? UIImage()
         tabIconCache[cacheKey] = image

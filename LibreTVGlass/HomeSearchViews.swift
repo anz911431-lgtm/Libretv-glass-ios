@@ -64,7 +64,7 @@ struct HomeView: View {
         ZStack {
             NatureBackground()
             ScrollView {
-                VStack(alignment: .leading, spacing: tuning.v("homeSpacing")) {
+                VStack(alignment: tuning.horizontalAlignment("homeContentAlignment"), spacing: tuning.v("homeSpacing")) {
                     if store.enabledSources.isEmpty {
                         EmptyStateView(
                             icon: "antenna.radiowaves.left.and.right",
@@ -74,6 +74,8 @@ struct HomeView: View {
                     } else {
                         if settings.showCategories {
                             categoryBar
+                                .offset(x: tuning.v("categoryBarOffsetX"),
+                                        y: tuning.v("categoryBarOffsetY"))
                         }
                         if let errorText, items.isEmpty {
                             EmptyStateView(icon: "wifi.exclamationmark",
@@ -95,6 +97,7 @@ struct HomeView: View {
                 }
                 .padding(CGFloat(settings.pagePadding))
                 .padding(.bottom, tuning.v("homeBottomPadding"))
+                .offset(x: tuning.v("homeContentOffsetX"), y: tuning.v("homeContentOffsetY"))
             }
             .homeScrollTracking(navBarHidden: navBarHidden, hideThreshold: tuning.d("navHideThreshold"), showThreshold: tuning.d("navShowThreshold")) { hidden in
                 requestNavBarHidden(hidden)
@@ -117,13 +120,14 @@ struct HomeView: View {
                             showGuide = true
                         }
                     }
-                    Divider()
+                    Divider().background(tuning.c("dividerColor", fallback: Color.clear))
                     Button("全部说明") {
                         guideTopic = nil
                         showGuide = true
                     }
                 } label: {
                     Image(systemName: "book")
+                        .foregroundStyle(tuning.c("guideButtonColor", fallback: tuning.c("accentColor", fallback: settings.accent)))
                 }
                 .accessibilityLabel("使用说明")
             }
@@ -306,7 +310,7 @@ struct HomeView: View {
                     Text("全部\(fixed.name)")
                 }
             }
-            Divider()
+            Divider().background(tuning.c("dividerColor", fallback: Color.clear))
             ForEach(fixed.subtypes, id: \.self) { subtype in
                 Button {
                     selectCategory(fixed, subtype: subtype)
@@ -348,20 +352,26 @@ struct HomeView: View {
     private func chipLabel(name: String, selected: Bool) -> some View {
         Text(name)
             .font(.system(size: tuning.v("categoryFontSize") * settings.fontScale,
-                          weight: selected ? .bold : .regular))
-            .foregroundStyle(selected ? Color.white : Color.primary.opacity(0.8))
+                          weight: selected ? tuning.weight("categorySelectedWeight")
+                                           : tuning.weight("categoryWeight")))
+            .tracking(tuning.v("categoryTracking"))
+            .foregroundStyle(selected
+                             ? tuning.c("categorySelectedTextColor", fallback: Color.white)
+                             : tuning.c("categoryTextColor", fallback: tuning.c("primaryTextColor", fallback: .primary).opacity(0.8)))
             .padding(.horizontal, tuning.v("categoryPadH"))
             .padding(.vertical, tuning.v("categoryPadV"))
             .background {
                 if selected {
-                    Capsule().fill(settings.accent)
+                    Capsule().fill(tuning.c("categorySelectedBgColor", fallback: tuning.c("accentColor", fallback: settings.accent)))
                         .matchedGeometryEffect(id: "categoryHighlight",
                                                in: chipNamespace)
+                } else if tuning.hasColorOverride("categoryUnselectedBgColor") {
+                    Capsule().fill(tuning.c("categoryUnselectedBgColor", fallback: Color.clear))
                 } else {
                     Capsule().fill(.ultraThinMaterial)
                 }
             }
-            .overlay(Capsule().stroke(Color.white.opacity(tuning.d("categoryStrokeOpacity")), lineWidth: 0.5))
+            .overlay(Capsule().stroke(tuning.b("showCategoryStroke") ? tuning.c("categoryStrokeColor", fallback: Color.white).opacity(tuning.d("categoryStrokeOpacity")) : Color.clear, lineWidth: tuning.v("categoryStrokeWidth")))
             .scaleEffect(selected ? tuning.v("categorySelectedScale") : 1.0)
     }
 
@@ -604,8 +614,10 @@ struct SearchView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: tuning.v("searchPageSpacing")) {
                     searchBar
-                    if !hasSearched, !store.searchHistory.isEmpty {
+                        .offset(x: tuning.v("searchBarOffsetX"), y: tuning.v("searchBarOffsetY"))
+                    if tuning.b("showSearchHistory"), !hasSearched, !store.searchHistory.isEmpty {
                         searchHistorySection
+                            .offset(y: tuning.v("searchHistoryOffsetY"))
                     }
                     if store.enabledSources.isEmpty {
                         EmptyStateView(icon: "antenna.radiowaves.left.and.right",
@@ -616,7 +628,7 @@ struct SearchView: View {
                             ProgressView()
                             Text("正在 \(store.enabledSources.count) 个源中搜索…")
                                 .font(.system(size: 14 * settings.fontScale))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(tuning.c("searchStatusColor", fallback: tuning.c("secondaryTextColor", fallback: .secondary)))
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 30)
@@ -630,7 +642,7 @@ struct SearchView: View {
                         if !report.isEmpty {
                             Text(report.joined(separator: " · "))
                                 .font(.system(size: 12 * settings.fontScale))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(tuning.c("searchStatusColor", fallback: tuning.c("secondaryTextColor", fallback: .secondary)))
                         }
                         VideoGrid(items: results)
                     }
@@ -651,7 +663,7 @@ struct SearchView: View {
         HStack(spacing: tuning.v("searchBarSpacing")) {
             HStack(spacing: tuning.v("searchBarInnerSpacing")) {
                 Image(systemName: "magnifyingglass")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(tuning.c("searchIconColor", fallback: tuning.c("secondaryTextColor", fallback: .secondary)))
                 TextField("搜片名、演员…", text: $keyword)
                     .focused($searchFocused)
                     .submitLabel(.search)
@@ -661,7 +673,7 @@ struct SearchView: View {
                         keyword = ""
                     } label: {
                         Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(tuning.c("searchClearIconColor", fallback: tuning.c("secondaryTextColor", fallback: .secondary)))
                     }
                     .buttonStyle(.plain)
                 }
@@ -687,12 +699,13 @@ struct SearchView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text("历史搜索")
-                    .font(.system(size: tuning.v("searchHistoryTitleSize") * settings.fontScale, weight: .semibold))
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: tuning.v("searchHistoryTitleSize") * settings.fontScale,
+                                  weight: tuning.weight("searchHistoryTitleWeight")))
+                    .foregroundStyle(tuning.c("searchHistoryTitleColor", fallback: tuning.c("secondaryTextColor", fallback: .secondary)))
                 Spacer()
                 Button("清空") { store.clearSearchHistory() }
                     .font(.system(size: 12 * settings.fontScale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(tuning.c("searchStatusColor", fallback: tuning.c("secondaryTextColor", fallback: .secondary)))
                     .buttonStyle(.plain)
             }
             ScrollView(.horizontal, showsIndicators: false) {
@@ -703,6 +716,7 @@ struct SearchView: View {
                             Task { await search() }
                         }
                         .font(.system(size: tuning.v("searchChipFontSize") * settings.fontScale))
+                        .foregroundStyle(tuning.c("searchChipTextColor", fallback: tuning.c("primaryTextColor", fallback: .primary)))
                         .padding(.horizontal, tuning.v("searchChipPadH"))
                         .padding(.vertical, tuning.v("searchChipPadV"))
                         .glassCard(interactive: true)

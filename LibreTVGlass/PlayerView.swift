@@ -27,17 +27,19 @@ struct PlayerLayerView: UIViewRepresentable {
     var scale: Double
     var offsetX: Double
     var offsetY: Double
+    var background: UIColor = .black
 
     func makeUIView(context: Context) -> PlayerHostView {
         let view = PlayerHostView()
         view.playerLayer.player = player
-        view.backgroundColor = .black
+        view.backgroundColor = background
         view.clipsToBounds = true
         return view
     }
 
     func updateUIView(_ view: PlayerHostView, context: Context) {
         view.playerLayer.player = player
+        view.backgroundColor = background
         switch fillMode {
         case .fit: view.playerLayer.videoGravity = .resizeAspect
         case .fill: view.playerLayer.videoGravity = .resizeAspectFill
@@ -57,6 +59,7 @@ final class PlayerHostView: UIView {
 struct PlayerView: View {
     @EnvironmentObject private var store: AppStore
     @EnvironmentObject private var settings: SettingsStore
+    @EnvironmentObject private var tuning: TuningStore
     @Environment(\.dismiss) private var dismiss
 
     @State var context: PlayContext
@@ -102,7 +105,7 @@ struct PlayerView: View {
     var body: some View {
         GeometryReader { windowGeo in
             ZStack {
-                Color.black.ignoresSafeArea()
+                tuning.c("playerBackgroundColor", fallback: Color.black).ignoresSafeArea()
                 VStack(spacing: 0) {
                     header
                     if player == nil, loadError != nil {
@@ -111,14 +114,16 @@ struct PlayerView: View {
                         videoArea(windowSize: windowGeo.size)
                     }
                     controls
+                        .offset(y: tuning.v("playerPageContentOffsetY"))
                     episodeList
+                        .offset(y: tuning.v("playerPageContentOffsetY"))
                 }
             }
         }
         .fullScreenCover(isPresented: $isFullscreen) {
             GeometryReader { geo in
                 ZStack {
-                    Color.black.ignoresSafeArea()
+                    tuning.c("playerBackgroundColor", fallback: Color.black).ignoresSafeArea()
                     if let player {
                         if portraitLockedFullscreen {
                             // 竖屏锁定：影片居中、上下黑边（主流播放器 letterbox 效果）
@@ -127,7 +132,7 @@ struct PlayerView: View {
                                 ZStack {
                                     videoSurface(player)
                                     if isBuffering {
-                                        ProgressView().tint(.white).scaleEffect(1.4)
+                                        ProgressView().tint(tuning.c("playerTextColor", fallback: Color.white)).scaleEffect(1.4)
                                             .allowsHitTesting(false)
                                     }
                                     playerOverlay(player, fullscreen: true)
@@ -143,7 +148,7 @@ struct PlayerView: View {
                             videoSurface(player)
                                 .ignoresSafeArea()
                             if isBuffering {
-                                ProgressView().tint(.white).scaleEffect(1.4)
+                                ProgressView().tint(tuning.c("playerTextColor", fallback: Color.white)).scaleEffect(1.4)
                                     .offset(y: -60)
                                     .allowsHitTesting(false)
                             }
@@ -152,7 +157,7 @@ struct PlayerView: View {
                         }
                     } else {
                         Button("退出全屏") { toggleFullscreen() }
-                            .foregroundStyle(.white)
+                            .foregroundStyle(tuning.c("playerTextColor", fallback: Color.white))
                     }
                 }
             }
@@ -191,20 +196,20 @@ struct PlayerView: View {
     private func videoArea(windowSize: CGSize) -> some View {
         let ratio = containerRatio(windowSize: windowSize)
         return ZStack {
-            Color.black
+            tuning.c("playerBackgroundColor", fallback: Color.black)
             if let player {
                 videoSurface(player)
                 if isBuffering {
                     VStack(spacing: 10) {
-                        ProgressView().tint(.white)
+                        ProgressView().tint(tuning.c("playerTextColor", fallback: Color.white))
                         Text("正在连接播放源…")
                             .font(.system(size: 12.5))
-                            .foregroundStyle(Color.white.opacity(0.8))
+                            .foregroundStyle(tuning.c("playerTextColor", fallback: Color.white).opacity(0.8))
                     }
                     .padding(.horizontal, 18)
                     .padding(.vertical, 14)
                     .background(RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(Color.black.opacity(0.55)))
+                        .fill(tuning.c("playerBadgeBgColor", fallback: Color.black.opacity(0.55))))
                     .allowsHitTesting(false)
                 }
                 if settings.showQualityBadge {
@@ -212,10 +217,10 @@ struct PlayerView: View {
                         HStack {
                             Text(qualityBadgeText)
                                 .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(.white)
+                                .foregroundStyle(tuning.c("playerTextColor", fallback: Color.white))
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 4)
-                                .background(Capsule().fill(Color.black.opacity(0.55)))
+                                .background(Capsule().fill(tuning.c("playerBadgeBgColor", fallback: Color.black.opacity(0.55))))
                                 .padding(10)
                             Spacer()
                         }
@@ -228,14 +233,14 @@ struct PlayerView: View {
                 VStack(spacing: 12) {
                     Image(systemName: "exclamationmark.triangle")
                         .font(.system(size: 34))
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(tuning.c("warningColor", fallback: .orange))
                     Text(loadError)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(tuning.c("playerTextColor", fallback: Color.white))
                         .multilineTextAlignment(.center)
                         .padding(.horizontal)
                     Text("若开着 VPN 播不了，到「我的 → 设置 → 网络」给播放域名设小火箭 DIRECT 直连。")
                         .font(.system(size: 12.5))
-                        .foregroundStyle(Color.white.opacity(0.7))
+                        .foregroundStyle(tuning.c("playerTextColor", fallback: Color.white).opacity(0.7))
                         .multilineTextAlignment(.center)
                         .padding(.horizontal)
                     Button("重试") { startPlayback() }
@@ -243,7 +248,7 @@ struct PlayerView: View {
                 }
                 .padding(.vertical, 30)
             } else {
-                ProgressView().tint(.white)
+                ProgressView().tint(tuning.c("playerTextColor", fallback: Color.white))
                     .padding(.vertical, 60)
             }
         }
@@ -258,7 +263,10 @@ struct PlayerView: View {
                         fillMode: settings.fillMode,
                         scale: settings.videoScale,
                         offsetX: settings.videoOffsetX,
-                        offsetY: settings.videoOffsetY)
+                        offsetY: settings.videoOffsetY,
+                        background: tuning.colorValues["playerBackgroundColor"].map {
+                            UIColor(red: $0[0], green: $0[1], blue: $0[2], alpha: $0[3])
+                        } ?? .black)
             .brightness(settings.videoBrightness)
             .contrast(settings.videoContrast)
             .saturation(settings.videoSaturation)
@@ -270,7 +278,7 @@ struct PlayerView: View {
                       isFullscreen: fullscreen,
                       hasNext: context.hasNext,
                       skipSeconds: settings.skipSeconds,
-                      accent: settings.accent,
+                      accent: tuning.c("accentColor", fallback: settings.accent),
                       quality: settings.quality,
                       onPlayPause: { togglePlayPause() },
                       onNext: { playNext() },
@@ -290,10 +298,10 @@ struct PlayerView: View {
     private var boostBadge: some View {
         Text("\(String(format: "%g", settings.longPressRate))x")
             .font(.system(size: 15, weight: .bold))
-            .foregroundStyle(.white)
+            .foregroundStyle(tuning.c("playerTextColor", fallback: Color.white))
             .padding(.horizontal, 14)
             .padding(.vertical, 7)
-            .background(Capsule().fill(Color.black.opacity(0.55)))
+            .background(Capsule().fill(tuning.c("playerBadgeBgColor", fallback: Color.black.opacity(0.55))))
             .allowsHitTesting(false)
     }
 
@@ -372,28 +380,28 @@ struct PlayerView: View {
                 HStack(spacing: 10) {
                     Image(systemName: "stethoscope")
                         .font(.system(size: 22))
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(tuning.c("warningColor", fallback: .orange))
                     VStack(alignment: .leading, spacing: 2) {
                         Text("播放诊断")
                             .font(.system(size: 17, weight: .bold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(tuning.c("playerTextColor", fallback: Color.white))
                         Text(loadError ?? "播放失败")
                             .font(.system(size: 12.5))
-                            .foregroundStyle(Color.white.opacity(0.75))
+                            .foregroundStyle(tuning.c("playerTextColor", fallback: Color.white).opacity(0.75))
                     }
                     Spacer()
                 }
                 if let switchNote {
                     Text(switchNote)
                         .font(.system(size: 12.5))
-                        .foregroundStyle(Color.orange.opacity(0.9))
+                        .foregroundStyle(tuning.c("warningColor", fallback: .orange).opacity(0.9))
                 }
                 if diagnosing {
                     HStack(spacing: 10) {
-                        ProgressView().tint(.white)
+                        ProgressView().tint(tuning.c("playerTextColor", fallback: Color.white))
                         Text("正在提取这部片全部集数与每条线路首尾集的分片/密钥域名…")
                             .font(.system(size: 12.5))
-                            .foregroundStyle(Color.white.opacity(0.75))
+                            .foregroundStyle(tuning.c("playerTextColor", fallback: Color.white).opacity(0.75))
                     }
                 } else if let diagnosis {
                     diagnosisContent(diagnosis)
@@ -412,7 +420,7 @@ struct PlayerView: View {
                 if let crossSourceMessage {
                     Text(crossSourceMessage)
                         .font(.system(size: 12.5))
-                        .foregroundStyle(Color.white.opacity(0.75))
+                        .foregroundStyle(tuning.c("playerTextColor", fallback: Color.white).opacity(0.75))
                 }
                 ForEach(crossSourceCandidates) { candidate in
                     Button {
@@ -420,25 +428,25 @@ struct PlayerView: View {
                     } label: {
                         HStack(spacing: 10) {
                             Image(systemName: "arrow.triangle.2.circlepath")
-                                .foregroundStyle(settings.accent)
+                                .foregroundStyle(tuning.c("accentColor", fallback: settings.accent))
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(candidate.name)
                                     .font(.system(size: 14, weight: .semibold))
-                                    .foregroundStyle(.white)
+                                    .foregroundStyle(tuning.c("playerTextColor", fallback: Color.white))
                                     .lineLimit(1)
                                 Text("来源：\(candidate.sourceName)\(candidate.lines.isEmpty ? "" : " · \(candidate.lines.count) 条线路")")
                                     .font(.system(size: 12))
-                                    .foregroundStyle(Color.white.opacity(0.65))
+                                    .foregroundStyle(tuning.c("playerTextColor", fallback: Color.white).opacity(0.65))
                                     .lineLimit(1)
                             }
                             Spacer()
                             Text("同集续播")
                                 .font(.system(size: 12.5, weight: .semibold))
-                                .foregroundStyle(settings.accent)
+                                .foregroundStyle(tuning.c("accentColor", fallback: settings.accent))
                         }
                         .padding(12)
                         .background(RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .fill(Color.white.opacity(0.10)))
+                            .fill(tuning.c("playerCardBgColor", fallback: Color.white.opacity(0.10))))
                     }
                     .buttonStyle(.plain)
                 }
@@ -446,40 +454,40 @@ struct PlayerView: View {
             .padding(16)
         }
         .frame(maxHeight: 460)
-        .background(Color.white.opacity(0.06))
+        .background(tuning.c("playerPanelBgColor", fallback: Color.white.opacity(0.06)))
     }
 
     @ViewBuilder
     private func diagnosisContent(_ diagnosis: PlaybackDiagnosis) -> some View {
         Text("这部片共涉及 \(diagnosis.hosts.count) 个域名（深探了 \(diagnosis.probedPlaylists) 条播放列表：每条线路首集+尾集）。")
             .font(.system(size: 12.5))
-            .foregroundStyle(Color.white.opacity(0.75))
+            .foregroundStyle(tuning.c("playerTextColor", fallback: Color.white).opacity(0.75))
         if diagnosis.unreachablePlaylists > 0 {
             Text("其中 \(diagnosis.unreachablePlaylists) 条播放列表连不上，多为小火箭分流没覆盖下面的域名，或源站拒绝代理出口。")
                 .font(.system(size: 12.5))
-                .foregroundStyle(Color.orange.opacity(0.9))
+                .foregroundStyle(tuning.c("warningColor", fallback: .orange).opacity(0.9))
         }
         if !diagnosis.webPageLines.isEmpty {
             Text("网页播放页线路（已跳过）：\(diagnosis.webPageLines.joined(separator: "、"))")
                 .font(.system(size: 12.5))
-                .foregroundStyle(Color.white.opacity(0.75))
+                .foregroundStyle(tuning.c("playerTextColor", fallback: Color.white).opacity(0.75))
         }
         if diagnosis.missingRules.isEmpty {
             Text("这部片的域名已在 App 的直连清单里。若小火箭里还没加，按下面全部规则逐条核对补加（放规则列表最上面、FINAL 之前，全局路由选「配置」）：")
                 .font(.system(size: 12.5))
-                .foregroundStyle(Color.white.opacity(0.75))
+                .foregroundStyle(tuning.c("playerTextColor", fallback: Color.white).opacity(0.75))
             ruleRows(diagnosis.allRules)
         } else {
             Text("下面 \(diagnosis.missingRules.count) 条还没进直连清单，逐条复制加进小火箭（放规则列表最上面、FINAL 之前，全局路由选「配置」），加好后点「已加好规则，重试播放」：")
                 .font(.system(size: 12.5))
-                .foregroundStyle(Color.white.opacity(0.85))
+                .foregroundStyle(tuning.c("playerTextColor", fallback: Color.white).opacity(0.85))
             ruleRows(diagnosis.missingRules)
             Button(copiedRule == "__missing__" ? "已复制全部缺失规则" : "复制全部缺失规则") {
                 SecureClipboard.copy(diagnosis.missingRules.joined(separator: "\n"))
                 copiedRule = "__missing__"
             }
             .font(.system(size: 12.5, weight: .semibold))
-            .foregroundStyle(settings.accent)
+            .foregroundStyle(tuning.c("accentColor", fallback: settings.accent))
             .buttonStyle(.plain)
         }
     }
@@ -490,7 +498,7 @@ struct PlayerView: View {
                 HStack(spacing: 10) {
                     Text(rule)
                         .font(.system(size: 12, design: .monospaced))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(tuning.c("playerTextColor", fallback: Color.white))
                         .lineLimit(1)
                         .minimumScaleFactor(0.65)
                     Spacer()
@@ -499,13 +507,13 @@ struct PlayerView: View {
                         copiedRule = rule
                     }
                     .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(settings.accent)
+                    .foregroundStyle(tuning.c("accentColor", fallback: settings.accent))
                     .buttonStyle(.plain)
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 9)
                 .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(Color.white.opacity(0.10)))
+                    .fill(tuning.c("playerCardBgColor", fallback: Color.white.opacity(0.10))))
             }
         }
     }
@@ -519,18 +527,18 @@ struct PlayerView: View {
             } label: {
                 Image(systemName: "chevron.down")
                     .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(tuning.c("playerTextColor", fallback: Color.white))
                     .frame(width: 36, height: 36)
-                    .background(Circle().fill(Color.white.opacity(0.16)))
+                    .background(Circle().fill(tuning.c("playerChipBgColor", fallback: Color.white.opacity(0.16))))
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(context.item.name)
                     .font(.system(size: 16 * settings.fontScale, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(tuning.c("playerTextColor", fallback: Color.white))
                     .lineLimit(1)
                 Text("\(context.line.name) · \(context.episode?.name ?? "")")
                     .font(.system(size: 12 * settings.fontScale))
-                    .foregroundStyle(Color.white.opacity(0.65))
+                    .foregroundStyle(tuning.c("playerTextColor", fallback: Color.white).opacity(0.65))
                     .lineLimit(1)
             }
             Spacer()
@@ -539,9 +547,9 @@ struct PlayerView: View {
             } label: {
                 Image(systemName: store.isFavorite(context.item) ? "heart.fill" : "heart")
                     .font(.system(size: 17))
-                    .foregroundStyle(store.isFavorite(context.item) ? .pink : .white)
+                    .foregroundStyle(store.isFavorite(context.item) ? tuning.c("favoriteColor", fallback: Color.pink) : tuning.c("playerTextColor", fallback: Color.white))
                     .frame(width: 36, height: 36)
-                    .background(Circle().fill(Color.white.opacity(0.16)))
+                    .background(Circle().fill(tuning.c("playerChipBgColor", fallback: Color.white.opacity(0.16))))
             }
         }
         .padding(.horizontal, 16)
@@ -559,9 +567,9 @@ struct PlayerView: View {
                 } label: {
                     Image(systemName: "arrow.up.left.and.arrow.down.right")
                         .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(tuning.c("playerTextColor", fallback: Color.white))
                         .frame(maxWidth: .infinity, minHeight: 36)
-                        .background(Capsule().fill(Color.white.opacity(0.16)))
+                        .background(Capsule().fill(tuning.c("playerChipBgColor", fallback: Color.white.opacity(0.16))))
                 }
                 .buttonStyle(.plain)
                 if context.hasNext {
@@ -570,11 +578,11 @@ struct PlayerView: View {
                     } label: {
                         Label("下一集", systemImage: "forward.end.fill")
                             .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(tuning.c("playerTextColor", fallback: Color.white))
                             .lineLimit(1)
                             .fixedSize(horizontal: true, vertical: false)
                             .frame(maxWidth: .infinity, minHeight: 36)
-                            .background(Capsule().fill(settings.accent))
+                            .background(Capsule().fill(tuning.c("accentColor", fallback: settings.accent)))
                     }
                     .buttonStyle(.plain)
                 }
@@ -582,19 +590,19 @@ struct PlayerView: View {
             if let switchNote {
                 Text(switchNote)
                     .font(.system(size: 11.5))
-                    .foregroundStyle(Color.orange.opacity(0.9))
+                    .foregroundStyle(tuning.c("warningColor", fallback: .orange).opacity(0.9))
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             if let qualityNote {
                 Text(qualityNote)
                     .font(.system(size: 11.5))
-                    .foregroundStyle(Color.white.opacity(0.65))
+                    .foregroundStyle(tuning.c("playerTextColor", fallback: Color.white).opacity(0.65))
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             HStack(spacing: 10) {
                 Text("倍速")
                     .font(.system(size: 13 * settings.fontScale))
-                    .foregroundStyle(Color.white.opacity(0.75))
+                    .foregroundStyle(tuning.c("playerTextColor", fallback: Color.white).opacity(0.75))
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         ForEach(rates, id: \.self) { value in
@@ -604,12 +612,12 @@ struct PlayerView: View {
                             } label: {
                                 Text(rateLabel(value))
                                     .font(.system(size: 13, weight: rate == value ? .bold : .regular))
-                                    .foregroundStyle(rate == value ? Color.white : Color.white.opacity(0.75))
+                                    .foregroundStyle(rate == value ? Color.white : tuning.c("playerTextColor", fallback: Color.white).opacity(0.75))
                                     .padding(.horizontal, 12)
                                     .padding(.vertical, 6)
                                     .background(Capsule().fill(rate == value
-                                                               ? settings.accent
-                                                               : Color.white.opacity(0.14)))
+                                                               ? tuning.c("rateSelectedBgColor", fallback: tuning.c("accentColor", fallback: settings.accent))
+                                                               : tuning.c("rateUnselectedBgColor", fallback: Color.white.opacity(0.14))))
                             }
                             .buttonStyle(.plain)
                         }
@@ -623,7 +631,7 @@ struct PlayerView: View {
                 GlassToggle(isOn: $settings.autoPlayNext)
             }
             .font(.system(size: 13 * settings.fontScale))
-            .foregroundStyle(Color.white.opacity(0.85))
+            .foregroundStyle(tuning.c("playerTextColor", fallback: Color.white).opacity(0.85))
         }
         .padding(16)
     }
@@ -640,20 +648,20 @@ struct PlayerView: View {
                 }
             }
             if variants.count > 1 {
-                Divider()
+                Divider().background(tuning.c("dividerColor", fallback: Color.clear))
                 Text("源站档位：\(variants.map { $0.label }.joined(separator: " / "))")
             } else if !variants.isEmpty || player != nil {
-                Divider()
+                Divider().background(tuning.c("dividerColor", fallback: Color.clear))
                 Text("单档源：仅限制峰值码率")
             }
         } label: {
             Label(settings.quality.label, systemImage: "slider.horizontal.3")
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(tuning.c("playerTextColor", fallback: Color.white))
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
                 .frame(maxWidth: .infinity, minHeight: 36)
-                .background(Capsule().fill(Color.white.opacity(0.16)))
+                .background(Capsule().fill(tuning.c("playerChipBgColor", fallback: Color.white.opacity(0.16))))
         }
     }
 
@@ -667,7 +675,7 @@ struct PlayerView: View {
                           systemImage: settings.aspectMode == mode ? "checkmark" : "rectangle")
                 }
             }
-            Divider()
+            Divider().background(tuning.c("dividerColor", fallback: Color.clear))
             ForEach(FillMode.allCases) { mode in
                 Button {
                     settings.fillMode = mode
@@ -679,11 +687,11 @@ struct PlayerView: View {
         } label: {
             Label(settings.aspectMode.label, systemImage: "aspectratio")
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(tuning.c("playerTextColor", fallback: Color.white))
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
                 .frame(maxWidth: .infinity, minHeight: 36)
-                .background(Capsule().fill(Color.white.opacity(0.16)))
+                .background(Capsule().fill(tuning.c("playerChipBgColor", fallback: Color.white.opacity(0.16))))
         }
     }
 
@@ -700,15 +708,15 @@ struct PlayerView: View {
                     } label: {
                         Text(episode.name)
                             .font(.system(size: 13, weight: index == context.episodeIndex ? .bold : .regular))
-                            .foregroundStyle(index == context.episodeIndex ? Color.white : Color.white.opacity(0.8))
+                            .foregroundStyle(index == context.episodeIndex ? Color.white : tuning.c("playerTextColor", fallback: Color.white).opacity(0.8))
                             .lineLimit(1)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 10)
                             .background(
                                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                                     .fill(index == context.episodeIndex
-                                          ? settings.accent
-                                          : Color.white.opacity(0.12))
+                                          ? tuning.c("playerEpisodeSelectedBgColor", fallback: tuning.c("accentColor", fallback: settings.accent))
+                                          : tuning.c("playerEpisodeBgColor", fallback: Color.white.opacity(0.12)))
                             )
                     }
                     .buttonStyle(.plain)

@@ -9,8 +9,8 @@ struct LibraryArrangeBar: View {
     @Binding var sort: LibrarySortOption
 
     var body: some View {
-        HStack(spacing: 10) {
-            HStack(spacing: 4) {
+        HStack(spacing: tuning.v("arrangeBarSpacing")) {
+            HStack(spacing: tuning.v("arrangeInnerSpacing")) {
                 ForEach(LibraryLayoutOption.allCases) { option in
                     Button {
                         withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
@@ -18,18 +18,20 @@ struct LibraryArrangeBar: View {
                         }
                     } label: {
                         Image(systemName: option.icon)
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(layout == option ? Color.white : Color.primary.opacity(0.65))
+                            .font(.system(size: 14, weight: tuning.weight("arrangeIconWeight")))
+                            .foregroundStyle(layout == option
+                                             ? tuning.c("arrangeSelectedTextColor", fallback: Color.white)
+                                             : tuning.c("arrangeTextColor", fallback: tuning.c("primaryTextColor", fallback: .primary).opacity(0.65)))
                             .frame(width: tuning.v("layoutButtonW"), height: tuning.v("layoutButtonH"))
                             .background(Capsule().fill(layout == option
-                                                       ? AnyShapeStyle(settings.accent)
+                                                       ? AnyShapeStyle(tuning.c("arrangeSelectedBgColor", fallback: tuning.c("accentColor", fallback: settings.accent)))
                                                        : AnyShapeStyle(Color.clear)))
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(option.label)
                 }
             }
-            .padding(3)
+            .padding(tuning.v("arrangeContainerPadding"))
             .glassCard()
             Spacer()
             Menu {
@@ -50,9 +52,9 @@ struct LibraryArrangeBar: View {
                     Text(sort.label)
                 }
                 .font(.system(size: 13 * settings.fontScale, weight: .medium))
-                .foregroundStyle(.primary)
-                .padding(.horizontal, 13)
-                .padding(.vertical, 8)
+                .foregroundStyle(tuning.c("sortButtonTextColor", fallback: tuning.c("primaryTextColor", fallback: .primary)))
+                .padding(.horizontal, tuning.v("sortButtonPadH"))
+                .padding(.vertical, tuning.v("sortButtonPadV"))
                 .glassCard(interactive: true)
             }
         }
@@ -71,13 +73,14 @@ struct LibraryRow<Detail: View, Accessory: View>: View {
     @ViewBuilder var accessory: Accessory
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: tuning.v("libraryRowSpacing")) {
             PosterImage(urlString: posterURL, cornerRadius: 10)
                 .frame(width: tuning.v("libraryPosterWidth"))
-            VStack(alignment: .leading, spacing: 5) {
+            VStack(alignment: .leading, spacing: tuning.v("libraryDetailSpacing")) {
                 Text(title)
-                    .font(.system(size: tuning.v("libraryTitleSize") * settings.fontScale, weight: .semibold))
-                    .foregroundStyle(.primary)
+                    .font(.system(size: tuning.v("libraryTitleSize") * settings.fontScale,
+                                  weight: tuning.weight("libraryTitleWeight")))
+                    .foregroundStyle(tuning.c("libraryTitleColor", fallback: tuning.c("primaryTextColor", fallback: .primary)))
                     .lineLimit(2)
                 detail
             }
@@ -104,32 +107,51 @@ struct LibraryGridCard: View {
         VStack(alignment: .leading, spacing: 0) {
             ZStack(alignment: .bottomLeading) {
                 PosterImage(urlString: posterURL, cornerRadius: 0)
-                if progress > 0 {
+                if progress > 0 && tuning.b("showLibraryProgress") {
                     ProgressView(value: progress)
-                        .tint(settings.accent)
+                        .tint(tuning.c("libraryProgressColor", fallback: tuning.c("accentColor", fallback: settings.accent)))
                         .padding(.horizontal, 8)
                         .padding(.bottom, 6)
                 }
             }
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: tuning.v("libraryGridTextSpacing")) {
                 Text(title)
-                    .font(.system(size: tuning.v("libraryCardTitleSize") * settings.fontScale, weight: .semibold))
-                    .foregroundStyle(.primary)
+                    .font(.system(size: tuning.v("libraryCardTitleSize") * settings.fontScale,
+                                  weight: tuning.weight("libraryGridTitleWeight")))
+                    .foregroundStyle(tuning.c("libraryGridTitleColor", fallback: tuning.c("primaryTextColor", fallback: .primary)))
                     .lineLimit(2)
-                    .multilineTextAlignment(centered ? .center : .leading)
-                    .frame(maxWidth: .infinity, alignment: centered ? .center : .leading)
+                    .multilineTextAlignment(gridTextAlignment(centered: centered))
+                    .frame(maxWidth: .infinity, alignment: gridFrameAlignment(centered: centered))
                 if !caption.isEmpty {
                     Text(caption)
                         .font(.system(size: tuning.v("libraryCardSubSize") * settings.fontScale))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(tuning.c("libraryGridCaptionColor", fallback: tuning.c("secondaryTextColor", fallback: .secondary)))
                         .lineLimit(1)
                 }
             }
-            .padding(.horizontal, 9)
-            .padding(.vertical, 8)
+            .padding(.horizontal, tuning.v("libraryGridTextPadH"))
+            .padding(.vertical, tuning.v("libraryGridTextPadV"))
         }
         .glassCard(interactive: true)
         .clipShape(RoundedRectangle(cornerRadius: settings.radius, style: .continuous))
+    }
+
+    private func gridTextAlignment(centered: Bool) -> TextAlignment {
+        switch tuning.choice("libraryGridAlignmentMode") {
+        case 1: return .leading
+        case 2: return .center
+        case 3: return .trailing
+        default: return centered ? .center : .leading
+        }
+    }
+
+    private func gridFrameAlignment(centered: Bool) -> Alignment {
+        switch tuning.choice("libraryGridAlignmentMode") {
+        case 1: return .leading
+        case 2: return .center
+        case 3: return .trailing
+        default: return centered ? .center : .leading
+        }
     }
 }
 
@@ -171,11 +193,12 @@ struct FavoritesView: View {
                     if let errorText {
                         Text(errorText)
                             .font(.system(size: 13))
-                            .foregroundStyle(.red)
+                            .foregroundStyle(tuning.c("dangerColor", fallback: .red))
                     }
                 }
                 .padding(16)
                 .padding(.bottom, 24)
+                .offset(y: tuning.v("libraryContentOffsetY"))
             }
         }
         .navigationTitle("收藏")
@@ -190,7 +213,7 @@ struct FavoritesView: View {
         VStack(spacing: 0) {
             ForEach(Array(sortedFavorites.enumerated()), id: \.element.id) { index, favorite in
                 if index > 0 {
-                    Divider().padding(.leading, 86)
+                    Divider().background(tuning.c("dividerColor", fallback: Color.clear)).padding(.leading, tuning.v("libraryDividerLeading"))
                 }
                 Button {
                     Task { await open(favorite) }
@@ -200,15 +223,17 @@ struct FavoritesView: View {
                         if !subtitle.isEmpty {
                             Text(subtitle)
                                 .font(.system(size: 12.5 * settings.fontScale))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(tuning.c("libraryDetailColor", fallback: tuning.c("secondaryTextColor", fallback: .secondary)))
                                 .lineLimit(1)
                         }
                     } accessory: {
                         if loadingItemID == favorite.id {
                             ProgressView()
                         } else {
-                            Image(systemName: "chevron.right")
-                                .foregroundStyle(.secondary)
+                            if tuning.b("showLibraryChevron") {
+                                Image(systemName: "chevron.right")
+                                    .foregroundStyle(tuning.c("libraryChevronColor", fallback: tuning.c("secondaryTextColor", fallback: .secondary)))
+                            }
                         }
                     }
                 }
@@ -326,6 +351,7 @@ struct HistoryView: View {
                 }
                 .padding(16)
                 .padding(.bottom, 24)
+                .offset(y: tuning.v("libraryContentOffsetY"))
             }
         }
         .navigationTitle("历史")
@@ -345,7 +371,7 @@ struct HistoryView: View {
         VStack(spacing: 0) {
             ForEach(Array(sortedHistory.enumerated()), id: \.element.id) { index, entry in
                 if index > 0 {
-                    Divider().padding(.leading, 86)
+                    Divider().background(tuning.c("dividerColor", fallback: Color.clear)).padding(.leading, tuning.v("libraryDividerLeading"))
                 }
                 Button {
                     resume(entry)
@@ -353,15 +379,15 @@ struct HistoryView: View {
                     LibraryRow(title: entry.name, posterURL: entry.posterURL) {
                         Text("\(entry.lineName) · \(entry.episodeName)")
                             .font(.system(size: 12.5 * settings.fontScale))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(tuning.c("secondaryTextColor", fallback: .secondary))
                             .lineLimit(1)
                         if entry.progress > 0 {
                             HStack(spacing: 8) {
                                 ProgressView(value: entry.progress)
-                                    .tint(settings.accent)
+                                    .tint(tuning.c("libraryProgressColor", fallback: tuning.c("accentColor", fallback: settings.accent)))
                                 Text(progressLabel(entry))
                                     .font(.system(size: 11))
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(tuning.c("secondaryTextColor", fallback: .secondary))
                             }
                         }
                     } accessory: {
@@ -370,7 +396,7 @@ struct HistoryView: View {
                         } else {
                             Image(systemName: "play.circle.fill")
                                 .font(.system(size: 28))
-                                .foregroundStyle(settings.accent)
+                                .foregroundStyle(tuning.c("libraryPlayIconColor", fallback: tuning.c("accentColor", fallback: settings.accent)))
                         }
                     }
                 }

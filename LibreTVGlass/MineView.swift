@@ -11,19 +11,23 @@ struct MenuRow: View {
         HStack(spacing: tuning.v("menuRowSpacing")) {
             Image(systemName: icon)
                 .font(.system(size: tuning.v("menuIconSize")))
-                .foregroundStyle(.white)
+                .foregroundStyle(tuning.c("menuIconTextColor", fallback: Color.white))
                 .frame(width: tuning.v("menuIconBox"), height: tuning.v("menuIconBox"))
                 .background(
                     RoundedRectangle(cornerRadius: tuning.v("menuIconRadius"), style: .continuous)
-                        .fill(LinearGradient(colors: [settings.accent.opacity(0.75), settings.accent],
+                        .fill(LinearGradient(colors: [tuning.c("menuIconGradientStartColor", fallback: tuning.c("accentColor", fallback: settings.accent).opacity(0.75)),
+                                                      tuning.c("menuIconGradientEndColor", fallback: tuning.c("accentColor", fallback: settings.accent))],
                                              startPoint: .topLeading, endPoint: .bottomTrailing))
                 )
             Text(title)
-                .font(.system(size: tuning.v("menuTitleSize") * settings.fontScale, weight: .semibold))
-                .foregroundStyle(.primary)
+                .font(.system(size: tuning.v("menuTitleSize") * settings.fontScale,
+                              weight: tuning.weight("menuTitleWeight")))
+                .foregroundStyle(tuning.c("menuTitleColor", fallback: tuning.c("primaryTextColor", fallback: .primary)))
             Spacer()
-            Image(systemName: "chevron.right")
-                .foregroundStyle(.secondary)
+            if tuning.b("showMenuChevron") {
+                Image(systemName: "chevron.right")
+                    .foregroundStyle(tuning.c("menuChevronColor", fallback: tuning.c("secondaryTextColor", fallback: .secondary)))
+            }
         }
         .padding(.horizontal, tuning.v("menuRowPadH"))
         .padding(.vertical, tuning.v("menuRowPadV"))
@@ -42,7 +46,7 @@ struct MineView: View {
         ZStack {
             NatureBackground()
             ScrollView {
-                VStack(alignment: .leading, spacing: tuning.v("mineSpacing")) {
+                VStack(alignment: tuning.horizontalAlignment("mineContentAlignment"), spacing: tuning.v("mineSpacing")) {
                     // 整体大框式：全部入口在一个大玻璃卡内，Divider 分隔
                     VStack(spacing: 0) {
                         NavigationLink {
@@ -51,28 +55,28 @@ struct MineView: View {
                             MenuRow(icon: "book.fill", title: "使用说明")
                         }
                         .buttonStyle(.plain)
-                        Divider().padding(.leading, 70)
+                        Divider().background(tuning.c("dividerColor", fallback: Color.clear)).padding(.leading, tuning.v("menuDividerLeading"))
                         NavigationLink {
                             SourcesView()
                         } label: {
                             MenuRow(icon: "antenna.radiowaves.left.and.right", title: "源管理")
                         }
                         .buttonStyle(.plain)
-                        Divider().padding(.leading, 70)
+                        Divider().background(tuning.c("dividerColor", fallback: Color.clear)).padding(.leading, tuning.v("menuDividerLeading"))
                         NavigationLink {
                             SettingsHubView()
                         } label: {
                             MenuRow(icon: "gearshape.fill", title: "设置")
                         }
                         .buttonStyle(.plain)
-                        Divider().padding(.leading, 70)
+                        Divider().background(tuning.c("dividerColor", fallback: Color.clear)).padding(.leading, tuning.v("menuDividerLeading"))
                         NavigationLink {
                             TuningPanelView()
                         } label: {
                             MenuRow(icon: "slider.horizontal.3", title: "调参面板")
                         }
                         .buttonStyle(.plain)
-                        Divider().padding(.leading, 70)
+                        Divider().background(tuning.c("dividerColor", fallback: Color.clear)).padding(.leading, tuning.v("menuDividerLeading"))
                         NavigationLink {
                             VersionDetailView()
                         } label: {
@@ -83,15 +87,20 @@ struct MineView: View {
                     .padding(.vertical, 4)
                     .glassCard()
 
-                    statsCard
+                    if tuning.b("showStatsCard") {
+                        statsCard
+                    }
 
-                    Text("LibreTV Glass · 本地收藏与历史只保存在你的手机上。本 App 不内置任何影视源，请只添加你有权使用的接口。")
-                        .font(.system(size: tuning.v("footnoteSize") * settings.fontScale))
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 4)
+                    if tuning.b("showFootnote") {
+                        Text("LibreTV Glass · 本地收藏与历史只保存在你的手机上。本 App 不内置任何影视源，请只添加你有权使用的接口。")
+                            .font(.system(size: tuning.v("footnoteSize") * settings.fontScale))
+                            .foregroundStyle(tuning.c("footnoteColor", fallback: tuning.c("secondaryTextColor", fallback: .secondary)))
+                            .padding(.horizontal, tuning.v("footnotePadH"))
+                    }
                 }
                 .padding(CGFloat(settings.pagePadding))
                 .padding(.bottom, 24)
+                .offset(x: tuning.v("mineContentOffsetX"), y: tuning.v("mineContentOffsetY"))
             }
         }
         .navigationTitle("我的")
@@ -111,11 +120,13 @@ struct MineView: View {
     private func statItem(value: String, label: String) -> some View {
         VStack(spacing: tuning.v("statSpacing")) {
             Text(value)
-                .font(.system(size: tuning.v("statValueSize") * settings.fontScale, weight: .bold, design: .rounded))
-                .foregroundStyle(settings.accent)
+                .font(.system(size: tuning.v("statValueSize") * settings.fontScale,
+                              weight: tuning.weight("statValueWeight"),
+                              design: tuning.fontDesign("statValueDesign")))
+                .foregroundStyle(tuning.c("statValueColor", fallback: tuning.c("accentColor", fallback: settings.accent)))
             Text(label)
                 .font(.system(size: tuning.v("statLabelSize") * settings.fontScale))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(tuning.c("statLabelColor", fallback: tuning.c("secondaryTextColor", fallback: .secondary)))
         }
         .frame(maxWidth: .infinity)
     }
@@ -141,7 +152,7 @@ struct VersionDetailView: View {
     /// 本版特点（与 CHANGELOG 当前版本小节同步维护）
     private let features: [String] = [
         "修复底栏图标仍为实心：五图标统一空心描边，选中态也不变实心",
-        "新增调参面板：「我的 → 调参面板」可实时调节全 App 尺寸与手感数值，调好复制参数定版",
+        "调参面板大扩充：数值、颜色、位置、形状、字体、显隐与样式全可调，可导出/导入 JSON 调参数据",
     ]
 
     var body: some View {
@@ -151,16 +162,16 @@ struct VersionDetailView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     VStack(spacing: 8) {
                         Image(systemName: "tv.fill")
-                            .font(.system(size: 40))
-                            .foregroundStyle(settings.accent)
+                            .font(.system(size: tuning.v("versionIconSize")))
+                            .foregroundStyle(tuning.c("versionIconColor", fallback: tuning.c("accentColor", fallback: settings.accent)))
                         Text("LibreTV Glass")
-                            .font(.system(size: 20 * settings.fontScale, weight: .bold))
+                            .font(.system(size: tuning.v("versionTitleSize") * settings.fontScale, weight: .bold))
                         Text("当前版本 v\(currentVersion)（构建 \(buildNumber)）")
                             .font(.system(size: 14 * settings.fontScale))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(tuning.c("secondaryTextColor", fallback: .secondary))
                     }
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 22)
+                    .padding(.vertical, tuning.v("versionCardPadV"))
                     .glassCard()
 
                     VStack(alignment: .leading, spacing: 0) {
@@ -170,21 +181,21 @@ struct VersionDetailView: View {
                             .padding(.top, 16)
                             .padding(.bottom, 8)
                         ForEach(Array(features.enumerated()), id: \.offset) { index, feature in
-                            HStack(alignment: .top, spacing: 10) {
+                            HStack(alignment: .top, spacing: tuning.v("versionFeatureSpacing")) {
                                 Image(systemName: "checkmark.circle.fill")
-                                    .foregroundStyle(settings.accent)
+                                    .foregroundStyle(tuning.c("accentColor", fallback: settings.accent))
                                     .font(.system(size: 14))
                                     .padding(.top, 2)
                                 Text(feature)
                                     .font(.system(size: 14 * settings.fontScale))
-                                    .foregroundStyle(.primary.opacity(0.88))
+                                    .foregroundStyle(tuning.c("versionFeatureColor", fallback: tuning.c("primaryTextColor", fallback: .primary).opacity(0.88)))
                                     .lineSpacing(3)
                                 Spacer(minLength: 0)
                             }
                             .padding(.horizontal, 18)
                             .padding(.vertical, 10)
                             if index < features.count - 1 {
-                                Divider().padding(.leading, 46)
+                                Divider().background(tuning.c("dividerColor", fallback: Color.clear)).padding(.leading, tuning.v("versionDividerLeading"))
                             }
                         }
                         Spacer(minLength: 8)
@@ -195,7 +206,7 @@ struct VersionDetailView: View {
                     if let updateMessage {
                         Text(updateMessage)
                             .font(.system(size: 13.5 * settings.fontScale))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(tuning.c("secondaryTextColor", fallback: .secondary))
                             .frame(maxWidth: .infinity, alignment: .center)
                     }
                     Button {

@@ -39,7 +39,7 @@ struct PlayerOverlay: View {
     var body: some View {
         ZStack {
             // 手势层：垫在按钮下面
-            Color.black.opacity(visible ? tuning.d("overlayDimOpacity") : 0.001)
+            tuning.c("playerDimColor", fallback: Color.black).opacity(visible ? tuning.d("overlayDimOpacity") : 0.001)
                 .contentShape(Rectangle())
                 .onTapGesture(count: 2) { onFullscreen() }
                 .onTapGesture {
@@ -68,30 +68,39 @@ struct PlayerOverlay: View {
                     }
                 })
 
-            if let hudIcon {
-                VStack(spacing: 6) {
+            if tuning.b("showHud"), let hudIcon {
+                VStack(spacing: tuning.v("hudSpacing")) {
                     Image(systemName: hudIcon)
-                        .font(.system(size: tuning.v("hudIconSize"), weight: .semibold))
+                        .font(.system(size: tuning.v("hudIconSize"),
+                                      weight: tuning.weight("hudWeight")))
                     Text(hudText)
-                        .font(.system(size: tuning.v("hudFontSize"), weight: .semibold).monospacedDigit())
+                        .font(.system(size: tuning.v("hudFontSize"),
+                                      weight: tuning.weight("hudWeight")).monospacedDigit())
                 }
-                .foregroundStyle(.white)
+                .foregroundStyle(tuning.c("hudTextColor", fallback: Color.white))
+                .offset(x: tuning.v("hudOffsetX"), y: tuning.v("hudOffsetY"))
                 .padding(.horizontal, tuning.v("hudPadH"))
                 .padding(.vertical, tuning.v("hudPadV"))
                 .background(RoundedRectangle(cornerRadius: tuning.v("hudRadius"), style: .continuous)
-                    .fill(Color.black.opacity(tuning.d("hudBgOpacity"))))
+                    .fill(tuning.c("hudBgColor", fallback: Color.black).opacity(tuning.d("hudBgOpacity"))))
                 .allowsHitTesting(false)
                 .transition(.opacity.combined(with: .scale(scale: 0.92)))
             }
 
             if visible {
-                centerButtons
+                if tuning.b("showCenterButtons") {
+                    centerButtons
+                        .offset(x: tuning.v("centerButtonsOffsetX"),
+                                y: tuning.v("centerButtonsOffsetY"))
+                }
                 VStack(spacing: 8) {
-                    if isFullscreen {
-                        // 退出全屏返回箭头（左上角），点击平滑旋转退出
+                    if isFullscreen && tuning.b("showBackButton") {
+                        // 退出全屏返回箭头（左上角）
                         HStack {
                             iconButton("chevron.left", size: tuning.v("backIconSize")) { onFullscreen() }
-                                .background(Circle().fill(Color.black.opacity(0.35)))
+                                .background(Circle().fill(tuning.c("backButtonBgColor", fallback: Color.black.opacity(0.35))))
+                                .offset(x: tuning.v("backButtonOffsetX"),
+                                        y: tuning.v("backButtonOffsetY"))
                             Spacer()
                         }
                     }
@@ -105,13 +114,16 @@ struct PlayerOverlay: View {
                                 if panel == .volume { volumePanel }
                                 if panel == .quality { qualityPanel }
                             }
-                            .offset(x: panel == .volume ? -76 : -38)
+                            .offset(x: panel == .volume ? tuning.v("panelVolumeOffsetX") : tuning.v("panelQualityOffsetX"), y: tuning.v("panelOffsetY"))
                         }
                         .transition(.scale(scale: 0.85, anchor: .bottom)
                             .combined(with: .opacity)
                             .combined(with: .move(edge: .bottom)))
                     }
-                    progressRow
+                    if tuning.b("showProgressRow") {
+                        progressRow
+                            .offset(y: tuning.v("progressRowOffsetY"))
+                    }
                 }
                 .padding(isFullscreen ? tuning.v("overlayPadFullscreen") : tuning.v("overlayPadInline"))
             }
@@ -167,14 +179,14 @@ struct PlayerOverlay: View {
                                         : "arrow.up.left.and.arrow.down.right") { onFullscreen() }
             }
             .font(.system(size: tuning.v("progressFontSize")).monospacedDigit())
-            .foregroundStyle(.white)
+            .foregroundStyle(tuning.c("playerTextColor", fallback: Color.white))
         }
     }
 
     /// 音量竖向面板：竖排滑条（上大下小）+ 百分比，
     /// App 本身播放音量（player.volume），不是手机系统音量
     private var volumePanel: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: tuning.v("volumePanelSpacing")) {
             Image(systemName: "speaker.wave.3.fill")
             PlayerGlassSlider(value: Binding(
                 get: { _ = volumeTick; return Double(player.volume) },
@@ -183,19 +195,19 @@ struct PlayerOverlay: View {
             .frame(width: tuning.v("volumePanelWidth"), height: tuning.v("volumePanelHeight"))
             Image(systemName: "speaker.fill")
             Text("\(Int(player.volume * 100))%")
-                .font(.system(size: 12).monospacedDigit())
+                .font(.system(size: tuning.v("volumePercentSize")).monospacedDigit())
         }
-        .foregroundStyle(.white)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 12)
+        .foregroundStyle(tuning.c("panelTextColor", fallback: Color.white))
+        .padding(.horizontal, tuning.v("volumePanelPadH"))
+        .padding(.vertical, tuning.v("volumePanelPadV"))
         .background(RoundedRectangle(cornerRadius: tuning.v("panelRadius"), style: .continuous)
-            .fill(Color.black.opacity(tuning.d("panelBgOpacity"))))
+            .fill(tuning.c("panelBgColor", fallback: Color.black).opacity(tuning.d("panelBgOpacity"))))
     }
 
     /// 分辨率竖向列表：逐行排列，当前档高亮，超出高度可滚动
     private var qualityPanel: some View {
         ScrollView(.vertical, showsIndicators: false) {
-            VStack(spacing: 4) {
+            VStack(spacing: tuning.v("qualitySpacing")) {
                 ForEach(QualityOption.allCases) { option in
                     Button {
                         onQuality(option)
@@ -205,27 +217,27 @@ struct PlayerOverlay: View {
                         HStack(spacing: 6) {
                             if option == quality {
                                 Image(systemName: "checkmark")
-                                    .font(.system(size: 11, weight: .bold))
+                                    .font(.system(size: tuning.v("qualityCheckSize"), weight: .bold))
                             }
                             Text(option.label)
-                                .font(.system(size: tuning.v("qualityFontSize"), weight: .semibold))
+                                .font(.system(size: tuning.v("qualityFontSize"), weight: tuning.weight("qualityWeight")))
                         }
-                        .foregroundStyle(.white)
+                        .foregroundStyle(tuning.c("panelTextColor", fallback: Color.white))
                         .frame(minWidth: tuning.v("qualityMinWidth"))
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 7)
+                        .padding(.horizontal, tuning.v("qualityPadH"))
+                        .padding(.vertical, tuning.v("qualityPadV"))
                         .background(Capsule().fill(option == quality
-                                                   ? accent
-                                                   : Color.white.opacity(0.14)))
+                                                   ? tuning.c("qualitySelectedBgColor", fallback: accent)
+                                                   : tuning.c("qualityUnselectedBgColor", fallback: Color.white.opacity(0.14))))
                     }
                     .buttonStyle(.plain)
                 }
             }
-            .padding(8)
+            .padding(tuning.v("qualityContainerPadding"))
         }
         .frame(maxHeight: tuning.v("qualityMaxHeight"))
         .background(RoundedRectangle(cornerRadius: tuning.v("panelRadius"), style: .continuous)
-            .fill(Color.black.opacity(tuning.d("panelBgOpacity"))))
+            .fill(tuning.c("panelBgColor", fallback: Color.black).opacity(tuning.d("panelBgOpacity"))))
     }
 
     private func iconButton(_ name: String, size: CGFloat? = nil,
@@ -235,8 +247,9 @@ struct PlayerOverlay: View {
             scheduleHide()
         } label: {
             Image(systemName: name)
-                .font(.system(size: size ?? tuning.v("controlIconSize"), weight: .semibold))
-                .foregroundStyle(.white)
+                .font(.system(size: size ?? tuning.v("controlIconSize"),
+                              weight: tuning.weight("controlIconWeight")))
+                .foregroundStyle(tuning.c("playerTextColor", fallback: Color.white))
                 .frame(minWidth: tuning.v("controlMinWidth"), minHeight: tuning.v("controlMinHeight"))
                 .contentShape(Rectangle())
         }
@@ -363,11 +376,12 @@ struct PlayerGlassSlider: View {
         Capsule()
             .fill(.ultraThinMaterial)
             .overlay(Capsule().fill(
-                RadialGradient(colors: [Color.white.opacity(0.95), Color.white.opacity(0.25)],
+                RadialGradient(colors: [tuning.c("playerThumbHighlightColor", fallback: Color.white.opacity(0.95)),
+                                        tuning.c("playerThumbMidColor", fallback: Color.white.opacity(0.25))],
                                center: UnitPoint(x: 0.35, y: 0.3),
                                startRadius: 1, endRadius: 16)))
-            .overlay(Capsule().stroke(Color.white.opacity(0.9), lineWidth: 1))
-            .shadow(color: Color.black.opacity(0.3), radius: dragging ? 7 : 4, x: 0, y: 2)
+            .overlay(Capsule().stroke(tuning.c("playerThumbStrokeColor", fallback: Color.white.opacity(0.9)), lineWidth: tuning.v("playerThumbStrokeWidth")))
+            .shadow(color: tuning.c("playerThumbShadowColor", fallback: Color.black.opacity(0.3)), radius: dragging ? tuning.v("playerThumbShadowDragRadius") : tuning.v("playerThumbShadowRadius"), x: 0, y: 2)
             .frame(width: dragging ? tuning.v("playerThumbDragW") : tuning.v("playerThumbW"), height: dragging ? tuning.v("playerThumbDragH") : tuning.v("playerThumbH"))
             .animation(.spring(response: 0.3, dampingFraction: 0.75), value: dragging)
     }
@@ -378,9 +392,9 @@ struct PlayerGlassSlider: View {
             let thumbLength: CGFloat = vertical ? tuning.v("playerThumbH") : tuning.v("playerThumbW")
             let travel = max(length - thumbLength, 1)
             ZStack(alignment: vertical ? .bottom : .leading) {
-                Capsule().fill(Color.white.opacity(0.28))
+                Capsule().fill(tuning.c("playerSliderTrackColor", fallback: Color.white.opacity(0.28)))
                     .frame(width: vertical ? tuning.v("playerTrackThickness") : nil, height: vertical ? nil : tuning.v("playerTrackThickness"))
-                Capsule().fill(accent)
+                Capsule().fill(tuning.c("playerSliderFillColor", fallback: accent))
                     .frame(width: vertical ? tuning.v("playerTrackThickness") : thumbLength / 2 + travel * fraction,
                            height: vertical ? thumbLength / 2 + travel * fraction : tuning.v("playerTrackThickness"))
                 thumb

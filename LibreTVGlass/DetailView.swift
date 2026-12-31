@@ -18,19 +18,20 @@ struct DetailView: View {
         ZStack {
             NatureBackground()
             ScrollView {
-                VStack(alignment: .leading, spacing: tuning.v("detailSpacing")) {
+                VStack(alignment: tuning.horizontalAlignment("detailContentAlignment"), spacing: tuning.v("detailSpacing")) {
                     headerCard
                     if item.lines.count > 1 {
                         linePicker
                     }
                     // 简介紧跟播放线路，选集放最下方
-                    if !item.content.isEmpty {
+                    if tuning.b("showDetailIntro"), !item.content.isEmpty {
                         introCard
                     }
                     episodeSection
                 }
                 .padding(tuning.v("detailPadding"))
                 .padding(.bottom, tuning.v("detailBottomPadding"))
+                .offset(x: tuning.v("detailContentOffsetX"), y: tuning.v("detailContentOffsetY"))
             }
         }
         .navigationTitle(item.name)
@@ -55,32 +56,41 @@ struct DetailView: View {
 
     private var headerCard: some View {
         HStack(alignment: .top, spacing: tuning.v("detailHeaderSpacing")) {
-            PosterImage(urlString: item.posterURL, cornerRadius: settings.radius * tuning.v("detailPosterRadiusFactor"))
-                .frame(width: tuning.v("detailPosterWidth"))
+            if tuning.b("showDetailPoster") {
+                PosterImage(urlString: item.posterURL, cornerRadius: settings.radius * tuning.v("detailPosterRadiusFactor"))
+                    .frame(width: tuning.v("detailPosterWidth"))
+                    .offset(x: tuning.v("detailPosterOffsetX"), y: tuning.v("detailPosterOffsetY"))
+            }
             VStack(alignment: .leading, spacing: tuning.v("detailTextSpacing")) {
                 Text(item.name)
-                    .font(.system(size: tuning.v("detailTitleSize") * settings.fontScale, weight: .bold, design: .rounded))
+                    .font(.system(size: tuning.v("detailTitleSize") * settings.fontScale,
+                                  weight: tuning.weight("detailTitleWeight"),
+                                  design: tuning.fontDesign("detailTitleDesign")))
+                    .tracking(tuning.v("detailTitleTracking"))
+                    .multilineTextAlignment(tuning.textAlignment("detailTitleAlignment"))
+                    .foregroundStyle(tuning.c("detailTitleColor", fallback: tuning.c("primaryTextColor", fallback: .primary)))
                 if !item.subtitle.isEmpty {
                     Text(item.subtitle)
                         .font(.system(size: tuning.v("detailMetaSize") * settings.fontScale))
-                        .foregroundStyle(.secondary)
+                        .lineSpacing(tuning.v("detailMetaLineSpacing"))
+                        .foregroundStyle(tuning.c("detailMetaColor", fallback: tuning.c("secondaryTextColor", fallback: .secondary)))
                 }
                 if !item.actor.isEmpty {
                     Text("主演：\(item.actor)")
                         .font(.system(size: tuning.v("detailSubMetaSize") * settings.fontScale))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(tuning.c("detailSubMetaColor", fallback: tuning.c("secondaryTextColor", fallback: .secondary)))
                         .lineLimit(2)
                 }
                 if !item.director.isEmpty {
                     Text("导演：\(item.director)")
                         .font(.system(size: tuning.v("detailSubMetaSize") * settings.fontScale))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(tuning.c("detailSubMetaColor", fallback: tuning.c("secondaryTextColor", fallback: .secondary)))
                         .lineLimit(1)
                 }
-                if settings.showSourceBadge {
+                if settings.showSourceBadge && tuning.b("showDetailSource") {
                     Text("来源：\(item.sourceName)")
                         .font(.system(size: tuning.v("detailSourceSize") * settings.fontScale))
-                        .foregroundStyle(settings.accent)
+                        .foregroundStyle(tuning.c("detailSourceColor", fallback: tuning.c("accentColor", fallback: settings.accent)))
                 }
                 HStack(spacing: tuning.v("detailActionSpacing")) {
                     Button {
@@ -104,7 +114,7 @@ struct DetailView: View {
                     }
                     .buttonStyle(GlassButtonStyle())
                 }
-                .padding(.top, 4)
+                .padding(.top, tuning.v("detailActionTopPadding"))
             }
             Spacer(minLength: 0)
         }
@@ -129,7 +139,7 @@ struct DetailView: View {
             if !webLines.isEmpty {
                 Text("标「网页页」的线路是网页播放页地址（如 /share/ 类），App 内播不了，播放时会自动跳过换其他线路。")
                     .font(.system(size: tuning.v("detailSourceSize") * settings.fontScale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(tuning.c("secondaryTextColor", fallback: .secondary))
             }
         }
     }
@@ -145,7 +155,7 @@ struct DetailView: View {
                 if let line = selectedLine {
                     Text("共 \(line.episodes.count) 集")
                         .font(.system(size: tuning.v("detailSubMetaSize") * settings.fontScale))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(tuning.c("secondaryTextColor", fallback: .secondary))
                 }
             }
             if let line = selectedLine, line.episodes.count == 1 {
@@ -163,20 +173,22 @@ struct DetailView: View {
                             ForEach(Array(row.enumerated()), id: \.offset) { columnIndex, entry in
                                 episodeCell(line: line, index: entry.index,
                                             episode: entry.episode)
-                                if columnIndex < 3 {
-                                    Divider()
+                                if columnIndex < 3, tuning.b("showEpisodeDividers") {
+                                    Divider().background(tuning.c("episodeDividerColor", fallback: Color.primary.opacity(0.2)))
                                 }
                             }
                             // 最后一行不满 4 集时补齐空格，保持列宽一致
                             if row.count < 4 {
                                 ForEach(row.count..<4, id: \.self) { _ in
-                                    Divider()
+                                    if tuning.b("showEpisodeDividers") {
+                                        Divider().background(tuning.c("episodeDividerColor", fallback: Color.primary.opacity(0.2)))
+                                    }
                                     Color.clear.frame(maxWidth: .infinity)
                                 }
                             }
                         }
-                        if rowIndex < rows.count - 1 {
-                            Divider()
+                        if rowIndex < rows.count - 1, tuning.b("showEpisodeDividers") {
+                            Divider().background(tuning.c("episodeDividerColor", fallback: Color.primary.opacity(0.2)))
                         }
                     }
                 }
@@ -208,25 +220,30 @@ struct DetailView: View {
         Button {
             playContext = PlayContext(item: item, line: line, episodeIndex: index)
         } label: {
-            VStack(spacing: 3) {
+            VStack(spacing: tuning.v("episodeCellSpacing")) {
                 Text(episode.name)
-                    .font(.system(size: tuning.v("episodeFontSize") * settings.fontScale, weight: .medium))
+                    .font(.system(size: tuning.v("episodeFontSize") * settings.fontScale,
+                                  weight: tuning.weight("episodeWeight")))
+                    .foregroundStyle(tuning.c("episodeTextColor", fallback: tuning.c("primaryTextColor", fallback: .primary)))
                     .lineLimit(1)
                 if PlaybackURLClassifier.isWebPage(episode.url) {
                     Text("网页页")
-                        .font(.system(size: 10 * settings.fontScale))
-                        .foregroundStyle(.orange)
+                        .font(.system(size: tuning.v("episodeWebLabelSize") * settings.fontScale))
+                        .foregroundStyle(tuning.c("warningColor", fallback: .orange))
                 }
-                if let entry = store.historyEntry(for: episode.url),
+                if tuning.b("showEpisodeProgress"),
+                   let entry = store.historyEntry(for: episode.url),
                    entry.progress > 0.02, entry.progress < 0.98 {
                     ProgressView(value: entry.progress)
-                        .tint(settings.accent)
-                        .scaleEffect(y: 0.6)
+                        .tint(tuning.c("episodeProgressColor", fallback: tuning.c("accentColor", fallback: settings.accent)))
+                        .scaleEffect(y: tuning.v("episodeProgressScaleY"))
                 }
             }
             .frame(maxWidth: .infinity, minHeight: tuning.v("episodeCellMinHeight"))
+            .background(tuning.hasColorOverride("episodeCellBgColor")
+                        ? tuning.c("episodeCellBgColor", fallback: Color.clear) : Color.clear)
             .padding(.vertical, tuning.v("episodeCellPadV"))
-            .padding(.horizontal, 4)
+            .padding(.horizontal, tuning.v("episodeCellPadH"))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -237,8 +254,10 @@ struct DetailView: View {
             SectionTitle(text: "简介")
             Text(item.content)
                 .font(.system(size: tuning.v("introFontSize") * settings.fontScale))
-                .foregroundStyle(.primary.opacity(0.85))
+                .tracking(tuning.v("introTracking"))
+                .foregroundStyle(tuning.c("detailIntroColor", fallback: tuning.c("primaryTextColor", fallback: .primary).opacity(0.85)))
                 .lineSpacing(tuning.v("introLineSpacing"))
+                .multilineTextAlignment(tuning.textAlignment("introAlignment"))
         }
         .padding(tuning.v("detailCardPadding"))
         .frame(maxWidth: .infinity, alignment: .leading)

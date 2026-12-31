@@ -5,6 +5,7 @@ import SwiftUI
 /// mkv/avi/flv 等 AVPlayer 不支持的格式如实提示，不假装能播。
 struct DirectPlayView: View {
     @EnvironmentObject private var settings: SettingsStore
+    @EnvironmentObject private var tuning: TuningStore
     @State private var urlText = ""
     @State private var context: PlayContext? = nil
     @State private var errorText: String? = nil
@@ -17,11 +18,11 @@ struct DirectPlayView: View {
     ]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: tuning.v("directSpacing")) {
             SectionTitle(text: "直达链接播放")
             Text("粘贴视频链接直接播放，整段分享文字也能自动提取网址。支持 m3u8 / mp4 / mov / m4v 等系统可播格式；mkv / avi / flv 等格式系统播放器不支持，会明确提示。")
-                .font(.system(size: 13 * settings.fontScale))
-                .foregroundStyle(.secondary)
+                .font(.system(size: tuning.v("directTextSize") * settings.fontScale))
+                .foregroundStyle(tuning.c("directTextColor", fallback: tuning.c("secondaryTextColor", fallback: .secondary)))
             TextField("https://…/index.m3u8", text: $urlText, axis: .vertical)
                 .lineLimit(1...3)
                 .textInputAutocapitalization(.never)
@@ -29,18 +30,20 @@ struct DirectPlayView: View {
                 .keyboardType(.URL)
                 .submitLabel(.go)
                 .onSubmit { dismissKeyboard(); play() }
-                .padding(12)
-                .background(.ultraThinMaterial,
-                            in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .padding(tuning.v("directFieldPadding"))
+                .background(tuning.hasColorOverride("directFieldBgColor")
+                            ? AnyShapeStyle(tuning.c("directFieldBgColor", fallback: Color.clear))
+                            : AnyShapeStyle(.ultraThinMaterial),
+                            in: RoundedRectangle(cornerRadius: tuning.v("directFieldRadius"), style: .continuous))
             if let errorText {
                 Text(errorText)
                     .font(.system(size: 13))
-                    .foregroundStyle(.red)
+                    .foregroundStyle(tuning.c("dangerColor", fallback: .red))
             }
             Button("立即播放") { play() }
                 .buttonStyle(GlassButtonStyle(prominent: true))
         }
-        .padding(18)
+        .padding(tuning.v("directCardPadding"))
         .glassCard()
         .fullScreenCover(item: $context) { ctx in
             PlayerView(context: ctx)

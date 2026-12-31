@@ -8,6 +8,7 @@ let guideTopicTitles = ["快速上手", "播放与观影体验", "网络说明",
 
 struct GuideView: View {
     @EnvironmentObject private var settings: SettingsStore
+    @EnvironmentObject private var tuning: TuningStore
     @State private var expanded: Set<String>   // 默认全部收起；从菜单选主题进入则展开该主题
 
     init(initialNode: String? = nil) {
@@ -69,7 +70,7 @@ struct GuideView: View {
                     ForEach(Array(nodes.enumerated()), id: \.element.id) { index, node in
                         nodeCard(node)
                         if index < nodes.count - 1 {
-                            Divider().padding(.leading, 46)
+                            Divider().background(tuning.c("dividerColor", fallback: Color.clear)).padding(.leading, tuning.v("guideDividerLeading"))
                         }
                     }
                 }
@@ -93,37 +94,42 @@ struct GuideView: View {
                 }
             } label: {
                 HStack(spacing: 10) {
-                    Image(systemName: node.icon).foregroundStyle(settings.accent)
+                    Image(systemName: node.icon).foregroundStyle(tuning.c("guideIconColor", fallback: tuning.c("accentColor", fallback: settings.accent)))
                     Text(node.title)
-                        .font(.system(size: 16 * settings.fontScale, weight: .semibold))
-                        .foregroundStyle(.primary)
+                        .font(.system(size: tuning.v("guideTitleSize") * settings.fontScale,
+                                      weight: tuning.weight("guideTitleWeight")))
+                        .foregroundStyle(tuning.c("guideTitleColor", fallback: tuning.c("primaryTextColor", fallback: .primary)))
                     Spacer()
                     Text("\(node.children.count) 项")
                         .font(.system(size: 12))
-                        .foregroundStyle(Color.primary.opacity(0.55))
+                        .foregroundStyle(tuning.c("guideMetaColor", fallback: tuning.c("primaryTextColor", fallback: .primary).opacity(0.55)))
                     Image(systemName: "chevron.right")
                         .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Color.primary.opacity(0.55))
+                        .foregroundStyle(tuning.c("guideMetaColor", fallback: tuning.c("primaryTextColor", fallback: .primary).opacity(0.55)))
                         .rotationEffect(.degrees(isOpen ? 90 : 0))
                 }
-                .padding(16)
+                .padding(tuning.v("guideRowPadding"))
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             if isOpen {
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: tuning.v("guideChildSpacing")) {
                     ForEach(Array(node.children.enumerated()), id: \.offset) { _, child in
                         VStack(alignment: .leading, spacing: 4) {
                             HStack(spacing: 7) {
-                                Circle().fill(settings.accent).frame(width: 6, height: 6)
+                                if tuning.b("showGuideBullet") {
+                                    Circle().fill(tuning.c("guideBulletColor", fallback: tuning.c("accentColor", fallback: settings.accent)))
+                                        .frame(width: tuning.v("guideBulletSize"), height: tuning.v("guideBulletSize"))
+                                }
                                 Text(child.0)
-                                    .font(.system(size: 14 * settings.fontScale, weight: .semibold))
-                                    .foregroundStyle(.primary)
+                                    .font(.system(size: tuning.v("guideChildTitleSize") * settings.fontScale,
+                                                  weight: tuning.weight("guideChildTitleWeight")))
+                                    .foregroundStyle(tuning.c("guideChildTitleColor", fallback: tuning.c("primaryTextColor", fallback: .primary)))
                             }
                             Text(child.1)
-                                .font(.system(size: 13.5 * settings.fontScale))
-                                .foregroundStyle(Color.primary.opacity(0.82))
-                                .lineSpacing(4)
+                                .font(.system(size: tuning.v("guideBodySize") * settings.fontScale))
+                                .foregroundStyle(tuning.c("guideBodyColor", fallback: tuning.c("primaryTextColor", fallback: .primary).opacity(0.82)))
+                                .lineSpacing(tuning.v("guideBodyLineSpacing"))
                                 .padding(.leading, 13)
                         }
                     }
