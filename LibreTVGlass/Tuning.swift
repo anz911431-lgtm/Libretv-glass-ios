@@ -1,5 +1,7 @@
 import SwiftUI
 import UIKit
+import PhotosUI
+import ImageIO
 
 // MARK: - 调参面板（临时工具）
 // 用户没有 Mac 无法实时预览，用本面板在真机上拖动滑杆实时调
@@ -360,6 +362,14 @@ final class TuningStore: ObservableObject {
         TuningParam(key: "directFieldRadius", group: "直达链接", name: "直达输入框圆角", defaultValue: 14, range: 0...48, step: 0.5),
         TuningParam(key: "directCardPadding", group: "直达链接", name: "直达卡片内边距", defaultValue: 18, range: 0...64, step: 0.5),
         TuningParam(key: "directTextSize", group: "直达链接", name: "直达说明字号", defaultValue: 13, range: 8...36, step: 0.5),
+        TuningParam(key: "bgImageBlur", group: "背景图片", name: "背景图模糊半径", defaultValue: 0, range: 0...60, step: 1),
+        TuningParam(key: "bgImageDimOpacity", group: "背景图片", name: "背景图压暗遮罩不透明度", defaultValue: 0, range: 0...0.9, step: 0.01),
+        TuningParam(key: "bgImageLightenOpacity", group: "背景图片", name: "背景图提亮遮罩不透明度", defaultValue: 0, range: 0...0.9, step: 0.01),
+        TuningParam(key: "bgImageSaturation", group: "背景图片", name: "背景图饱和度", defaultValue: 1, range: 0...2, step: 0.01),
+        TuningParam(key: "bgImageScale", group: "背景图片", name: "背景图缩放倍数", defaultValue: 1, range: 0.5...3, step: 0.01),
+        TuningParam(key: "bgImageOffsetX", group: "背景图片", name: "背景图水平偏移", defaultValue: 0, range: -300...300, step: 1),
+        TuningParam(key: "bgImageOffsetY", group: "背景图片", name: "背景图垂直偏移", defaultValue: 0, range: -300...300, step: 1),
+        TuningParam(key: "bgGradientOverlayOpacity", group: "背景图片", name: "原渐变叠加不透明度", defaultValue: 0, range: 0...1, step: 0.01),
     ]
     static var params: [TuningParam] { baseParams + extraParams }
 
@@ -532,6 +542,7 @@ final class TuningStore: ObservableObject {
         TuningColorParam(key: "directFieldBgColor", group: "直达链接颜色", name: "直达输入框底色", defaultRGBA: [1, 1, 1, 0.35], defaultDescription: "未覆盖时毛玻璃"),
     ]
     static let boolParams: [TuningBoolParam] = [
+        TuningBoolParam(key: "bgImageEnabled", group: "背景图片", name: "显示背景图片", defaultValue: true),
         TuningBoolParam(key: "showBlob1", group: "显隐开关", name: "显示光斑1", defaultValue: true),
         TuningBoolParam(key: "showBlob2", group: "显隐开关", name: "显示光斑2", defaultValue: true),
         TuningBoolParam(key: "showBlob3", group: "显隐开关", name: "显示光斑3", defaultValue: true),
@@ -576,6 +587,7 @@ final class TuningStore: ObservableObject {
     ]
     static let choiceParams: [TuningChoiceParam] = [
         TuningChoiceParam(key: "gradientDirection", group: "背景位置与形状", name: "背景渐变方向", options: ["原方向", "上→下", "左上→右下", "左→右", "下→上", "右上→左下", "自定义起止点"], defaultIndex: 0),
+        TuningChoiceParam(key: "bgImageContentMode", group: "背景图片", name: "背景图填充方式", options: ["铺满裁剪", "完整显示"], defaultIndex: 0),
         TuningChoiceParam(key: "glassStyle", group: "玻璃细节", name: "玻璃卡样式", options: ["自动(系统)", "原生液态玻璃", "毛玻璃", "纯色"], defaultIndex: 0),
         TuningChoiceParam(key: "sectionTitleWeight", group: "字体与排版", name: "区块标题字重", options: ["极细", "细", "轻", "常规", "中等", "半粗", "粗", "特粗", "黑"], defaultIndex: 6),
         TuningChoiceParam(key: "sectionTitleDesign", group: "字体与排版", name: "区块标题字体设计", options: ["默认", "圆体", "衬线", "等宽"], defaultIndex: 1),
@@ -623,6 +635,8 @@ final class TuningStore: ObservableObject {
     @Published private(set) var colorValues: [String: [Double]] = [:]
     @Published private(set) var boolValues: [String: Bool] = [:]
     @Published private(set) var choiceValues: [String: Int] = [:]
+    /// 用户选的背景图片（降采样后存沙盒文件，全 App 共用同一张缓存图）
+    @Published private(set) var backgroundImage: UIImage? = nil
     private let defaultsKey = "tuningValuesV1"
     private let colorKey = "tuningColorsV1"
     private let boolKey = "tuningBoolsV1"
@@ -642,6 +656,71 @@ final class TuningStore: ObservableObject {
         if let saved = defaults.dictionary(forKey: choiceKey) as? [String: Int] {
             choiceValues = saved
         }
+        // 背景图文件已是降采样版，后台解码一次缓存，不挡启动首帧
+        let url = Self.backgroundImageURL
+        if FileManager.default.fileExists(atPath: url.path) {
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                guard let image = UIImage(contentsOfFile: url.path) else { return }
+                DispatchQueue.main.async { self?.backgroundImage = image }
+            }
+        }
+    }
+
+    // MARK: 背景图片（沙盒文件存储，不进 UserDefaults / 导出 JSON）
+
+    private static var backgroundImageURL: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory,
+                                            in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        return base.appendingPathComponent("tuning-background.jpg")
+    }
+
+    var hasBackgroundImage: Bool { backgroundImage != nil }
+
+    /// 选图后调用：先降采样到屏幕级别再存沙盒，避免原图全尺寸反复解码
+    @discardableResult
+    func setBackgroundImage(data: Data) -> Bool {
+        guard let image = Self.downsampledImage(from: data, maxPixelSize: 2048),
+              let jpeg = image.jpegData(compressionQuality: 0.85) else { return false }
+        let url = Self.backgroundImageURL
+        do {
+            try FileManager.default.createDirectory(
+                at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try jpeg.write(to: url, options: .atomic)
+        } catch { return false }
+        backgroundImage = image
+        return true
+    }
+
+    func clearBackgroundImage() {
+        backgroundImage = nil
+        try? FileManager.default.removeItem(at: Self.backgroundImageURL)
+    }
+
+    /// 一键只显示背景图：关掉光斑与远山（不强制，之后可在显隐开关里再打开）
+    func showOnlyBackgroundImage() {
+        setBool("showBlob1", false)
+        setBool("showBlob2", false)
+        setBool("showBlob3", false)
+        setBool("showMountainsTuning", false)
+    }
+
+    private static func downsampledImage(from data: Data, maxPixelSize: Int) -> UIImage? {
+        let options: [CFString: Any] = [kCGImageSourceShouldCache: false]
+        guard let source = CGImageSourceCreateWithData(data as CFData, options as CFDictionary) else {
+            return UIImage(data: data)
+        }
+        let thumbOptions: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
+            kCGImageSourceShouldCacheImmediately: true,
+        ]
+        guard let cgImage = CGImageSourceCreateThumbnailAtIndex(
+                source, 0, thumbOptions as CFDictionary) else {
+            return UIImage(data: data)
+        }
+        return UIImage(cgImage: cgImage)
     }
 
     /// CGFloat 读取（尺寸/间距/字号）
@@ -780,6 +859,7 @@ final class TuningStore: ObservableObject {
     }
 
     func resetGroup(_ group: String) {
+        if group == "背景图片" { clearBackgroundImage() }
         for param in Self.params where param.group == group {
             values.removeValue(forKey: param.key)
         }
@@ -804,6 +884,7 @@ final class TuningStore: ObservableObject {
     }
 
     func resetAll() {
+        clearBackgroundImage()
         values = [:]
         colorValues = [:]
         boolValues = [:]
@@ -822,7 +903,8 @@ final class TuningStore: ObservableObject {
 
     /// 全部参数文本（分组），供复制发回定版
     func exportText(onlyChanged: Bool) -> String {
-        var out = ["LibreTV Glass 调参参数\(onlyChanged ? "（仅改动）" : "")，已改 \(totalChangedCount) / \(totalCount) 项"]
+        var out = ["LibreTV Glass 调参参数\(onlyChanged ? "（仅改动）" : "")，已改 \(totalChangedCount) / \(totalCount) 项",
+                   "背景图片：\(hasBackgroundImage ? "已设置" : "未设置")（图片本身不随参数导出，需单独提供原图；背景图开关/模糊/遮罩等参数在下方）"]
         var lastGroup = ""
         func groupHeader(_ group: String) {
             if group != lastGroup {
@@ -937,6 +1019,10 @@ final class TuningStore: ObservableObject {
             "colors": colors,
             "bools": bools,
             "choices": choices,
+            "backgroundImage": [
+                "hasImage": hasBackgroundImage,
+                "note": "背景图片本身不包含在导出数据中，需单独提供原图；背景图开关/模糊/遮罩/饱和度/缩放/偏移/渐变叠加等参数在 numeric/bools/choices 中",
+            ] as [String: Any],
             "diffs": diffs,
         ]
         guard let data = try? JSONSerialization.data(
@@ -1020,6 +1106,7 @@ struct TuningPanelView: View {
     @State private var shareFile: ExportFile? = nil
     @State private var showImport = false
     @State private var importText = ""
+    @State private var photoItem: PhotosPickerItem? = nil
 
     private var query: String {
         searchText.trimmingCharacters(in: .whitespaces)
@@ -1065,6 +1152,10 @@ struct TuningPanelView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     headerCard
+                    if query.isEmpty || "背景图片".contains(query)
+                        || "background".localizedCaseInsensitiveContains(query) {
+                        backgroundImageCard
+                    }
                     ForEach(groups, id: \.self) { group in
                         groupCard(group)
                     }
@@ -1086,7 +1177,7 @@ struct TuningPanelView: View {
             Button("恢复默认", role: .destructive) { tuning.resetAll() }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("全部数值、颜色、开关与样式回到当前正式版的样子。")
+            Text("全部数值、颜色、开关与样式回到当前正式版的样子，背景图片也会被清除。")
         }
         .alert("恢复这一组默认？",
                isPresented: Binding(get: { resetGroupName != nil },
@@ -1103,6 +1194,74 @@ struct TuningPanelView: View {
             TuningShareSheet(items: [file.url])
         }
         .sheet(isPresented: $showImport) { importSheet }
+        .onChange(of: photoItem) { _, newItem in
+            guard let newItem else { return }
+            Task {
+                let data = try? await newItem.loadTransferable(type: Data.self)
+                await MainActor.run {
+                    if let data, tuning.setBackgroundImage(data: data) {
+                        message = "背景图片已更换，全 App 页面实时生效"
+                    } else {
+                        message = "背景图片读取失败，换一张试试"
+                    }
+                    photoItem = nil
+                }
+            }
+        }
+    }
+
+    /// 背景图片卡：选图/清除/只显示背景图；模糊、遮罩等参数在下方「背景图片」分组
+    private var backgroundImageCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                SectionTitle(text: "背景图片")
+                if tuning.hasBackgroundImage { changedBadge() }
+                Spacer()
+                Text(tuning.hasBackgroundImage ? "已设置" : "未设置（原渐变背景）")
+                    .font(.system(size: 12 * settings.fontScale))
+                    .foregroundStyle(.secondary)
+            }
+            if let image = tuning.backgroundImage {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(height: 120)
+                    .frame(maxWidth: .infinity)
+                    .clipped()
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            }
+            Text("从相册选一张图做全 App 背景，重启保留。模糊、压暗/提亮、饱和度、缩放、偏移与原渐变叠加在下方「背景图片」分组里调；导出数据不含图片本身，需单独提供原图。")
+                .font(.system(size: 12.5 * settings.fontScale))
+                .foregroundStyle(.secondary)
+            HStack(spacing: 10) {
+                PhotosPicker(selection: $photoItem, matching: .images) {
+                    Text(tuning.hasBackgroundImage ? "更换背景图片" : "选择背景图片")
+                        .font(.system(size: tuning.v("buttonFontSize") * settings.fontScale,
+                                      weight: tuning.weight("buttonWeight")))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, tuning.v("buttonPadH"))
+                        .padding(.vertical, tuning.v("buttonPadV"))
+                        .background(Capsule().fill(settings.accent))
+                }
+                if tuning.hasBackgroundImage {
+                    Button("清除背景图") {
+                        tuning.clearBackgroundImage()
+                        message = "已清除背景图片，恢复原渐变背景"
+                    }
+                    .buttonStyle(GlassButtonStyle())
+                }
+            }
+            if tuning.hasBackgroundImage {
+                Button("只显示背景图（关光斑和远山）") {
+                    tuning.showOnlyBackgroundImage()
+                    message = "已关掉光斑与远山，只显示背景图"
+                }
+                .buttonStyle(GlassButtonStyle())
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .glassCard()
     }
 
     private var headerCard: some View {

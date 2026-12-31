@@ -153,6 +153,7 @@ struct VersionDetailView: View {
     private let features: [String] = [
         "修复底栏图标仍为实心：五图标统一空心描边，选中态也不变实心",
         "调参面板大扩充：数值、颜色、位置、形状、字体、显隐与样式全可调，可导出/导入 JSON 调参数据",
+        "调参面板可从相册选图更换全 App 背景图片，模糊/遮罩/饱和度/缩放/偏移可调",
     ]
 
     var body: some View {

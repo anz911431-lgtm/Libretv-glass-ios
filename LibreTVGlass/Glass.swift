@@ -11,6 +11,27 @@ struct NatureBackground: View {
     var body: some View {
         ZStack {
             baseGradient
+            // 用户背景图片（调参面板选图）：以图片为底，原渐变按混合透明度叠加；
+            // 无图或开关关时不渲染，界面与原来完全一致。图片已降采样并缓存，
+            // 所有页面共用同一张，不反复解码。
+            if tuning.b("bgImageEnabled"), let bgImage = tuning.backgroundImage {
+                GeometryReader { geo in
+                    Image(uiImage: bgImage)
+                        .resizable()
+                        .aspectRatio(contentMode: tuning.choice("bgImageContentMode") == 1
+                                     ? .fit : .fill)
+                        .frame(width: geo.size.width, height: geo.size.height)
+                        .clipped()
+                        .scaleEffect(tuning.v("bgImageScale"))
+                        .offset(x: tuning.v("bgImageOffsetX"),
+                                y: tuning.v("bgImageOffsetY"))
+                        .blur(radius: tuning.v("bgImageBlur"))
+                        .saturation(tuning.d("bgImageSaturation"))
+                }
+                baseGradient.opacity(tuning.d("bgGradientOverlayOpacity"))
+                Color.black.opacity(tuning.d("bgImageDimOpacity"))
+                Color.white.opacity(tuning.d("bgImageLightenOpacity"))
+            }
             // 柔光色斑，模拟水彩晕染；模糊强度由设置控制
             if tuning.b("showBlob1") {
                 Circle()
