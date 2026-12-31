@@ -53,6 +53,9 @@ struct HomeView: View {
     @State private var loadedKey: String? = nil
     @State private var generation = 0
     @State private var navBarHidden = false   // 上翻时系统导航栏自动隐藏
+    @State private var navToggleLockedUntil = Date.distantPast   // 显隐翻转后的冷却截止时间，防临界点反馈环
+    @State private var pendingNavHidden: Bool? = nil   // 冷却期内被暂缓的显隐目标
+    @State private var navPendingTask: Task<Void, Never>? = nil
     @State private var guideTopic: String? = nil
     @State private var showGuide = false
 
@@ -93,8 +96,7 @@ struct HomeView: View {
                 .padding(.bottom, 24)
             }
             .homeScrollTracking(navBarHidden: navBarHidden) { hidden in
-                // 只在跨过迟滞阈值时才更新状态，避免滚动中高频重绘
-                if hidden != navBarHidden { navBarHidden = hidden }
+                requestNavBarHidden(hidden)
             }
             .scrollDismissesKeyboard(.interactively)
             .refreshable { await reload() }
@@ -104,7 +106,7 @@ struct HomeView: View {
         .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
         .toolbar(navBarHidden ? .hidden : .visible, for: .navigationBar)
-        // 不再叠加自有动画：工具栏显隐由系统动画，与滚动动画叠加会卡顿
+        // 显隐动画只在状态翻转时由 applyNavBarHidden 的 withAnimation 驱动
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
@@ -132,6 +134,47 @@ struct HomeView: View {
             // 从详情页返回、切换标签时保留列表和翻页位置
             if loadedKey == reloadKey, !items.isEmpty { return }
             await reload()
+        }
+    }
+
+    // MARK: 顶部导航栏自动隐藏（平滑显隐 + 防临界点反馈环）
+
+    /// 显隐翻转入口。导航栏显隐会改变 contentInsets/安全区，偏移量随之
+    /// 跳变，临界点慢速反复滑动时容易形成显隐反复翻转的反馈环：
+    /// 抖动、甚至卡死。故翻转后锁 0.55 秒，冷却期内反向请求先暂缓、
+    /// 冷却结束再按最新目标补执行（期间滑回则取消），不丢最终状态。
+    private func requestNavBarHidden(_ hidden: Bool) {
+        guard hidden != navBarHidden else {
+            pendingNavHidden = nil
+            navPendingTask?.cancel()
+            navPendingTask = nil
+            return
+        }
+        let now = Date()
+        guard now < navToggleLockedUntil else {
+            applyNavBarHidden(hidden)
+            return
+        }
+        pendingNavHidden = hidden
+        navPendingTask?.cancel()
+        let wait = navToggleLockedUntil.timeIntervalSince(now)
+        navPendingTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+            guard !Task.isCancelled, pendingNavHidden == hidden,
+                  hidden != navBarHidden else { return }
+            applyNavBarHidden(hidden)
+        }
+    }
+
+    /// 只在状态翻转这一刻用 0.4 秒 easeInOut 驱动显隐，过程平滑不跳变；
+    /// 不对滚动偏移逐帧加动画，不与滚动手势冲突。
+    private func applyNavBarHidden(_ hidden: Bool) {
+        pendingNavHidden = nil
+        navPendingTask?.cancel()
+        navPendingTask = nil
+        navToggleLockedUntil = Date().addingTimeInterval(0.55)
+        withAnimation(.easeInOut(duration: 0.4)) {
+            navBarHidden = hidden
         }
     }
 
@@ -911,13 +954,13 @@ extension View {
                             _ action: @escaping (Bool) -> Void) -> some View {
         if #available(iOS 18.0, *) {
             // 只监听「是否该隐藏」这个布尔量：变换里做迟滞
-            // （上翻超 90pt 隐藏、滚回 10pt 内显示），系统仅在
+            // （上翻超 110pt 隐藏、滚回 10pt 内显示，区间 100pt，
+            // 大于显隐引起的 contentInsets 跳变量），系统仅在
             // 布尔翻转时回调，滚动途中不逐帧触发状态更新与整表重绘。
-            // 迟滞区间拉宽，也避免导航栏隐藏改变 contentInsets 后
-            // 公式跳变、临界区反复显隐把界面卡死。
+            // 翻转后的平滑动画与冷却防反馈环见 requestNavBarHidden。
             self.onScrollGeometryChange(for: Bool.self) { geometry in
                 let scrolled = geometry.contentOffset.y + geometry.contentInsets.top
-                return navBarHidden ? scrolled > 10 : scrolled > 90
+                return navBarHidden ? scrolled > 10 : scrolled > 110
             } action: { _, hidden in
                 action(hidden)
             }
