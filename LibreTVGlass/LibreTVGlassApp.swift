@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import AVFoundation
 
 @main
@@ -117,14 +118,25 @@ struct ContentView: View {
         .tint(settings.accent)
     }
 
-    /// 底栏图标统一空心描边：显式关掉符号填充变体，
-    /// 选中态也不被系统换成实心图标
+    /// 底栏图标统一空心描边：预渲染为模板 UIImage 再交给 tabItem，
+    /// 系统标签栏无法把它换成 fill 变体（symbolVariant(.none) 压不住
+    /// 标签栏环境强制的填充变体），选中/未选中只靠 tint 颜色区分
     private func tabLabel(_ tab: AppTab) -> some View {
         Label {
             Text(tab.title)
         } icon: {
-            Image(systemName: tab.icon)
-                .symbolVariant(.none)
+            Image(uiImage: Self.tabIconImage(tab.icon))
         }
+    }
+
+    private static var tabIconCache: [String: UIImage] = [:]
+
+    private static func tabIconImage(_ name: String) -> UIImage {
+        if let cached = tabIconCache[name] { return cached }
+        let config = UIImage.SymbolConfiguration(pointSize: 25, weight: .regular)
+        let image = UIImage(systemName: name, withConfiguration: config)?
+            .withRenderingMode(.alwaysTemplate) ?? UIImage()
+        tabIconCache[name] = image
+        return image
     }
 }
