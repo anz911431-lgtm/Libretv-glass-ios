@@ -11,16 +11,43 @@ final class AppStore: ObservableObject {
     /// 历史搜索词（智能推荐用，纯本地保存，不上传）
     @Published var searchHistory: [String] = [] { didSet { save(searchHistory, key: "searchHistory") } }
 
+    /// 本地数据是否已加载完成；完成前界面显示加载页，不白屏
+    @Published private(set) var isLoaded = false
+
     private let defaults = UserDefaults.standard
     private var loading = true
 
     init() {
-        sources = load(key: "sources") ?? []
-        favorites = load(key: "favorites") ?? []
-        history = load(key: "history") ?? []
-        discoveredHosts = load(key: "discoveredHosts") ?? []
-        searchHistory = load(key: "searchHistory") ?? []
+        // 首帧先出加载界面，JSON 解码放后台线程，数据就绪再上屏；
+        // 同步解码全部源/收藏/历史会堵住首帧造成白屏
+        Task { await loadAll() }
+    }
+
+    private func loadAll() async {
+        let snapshot = await Task.detached(priority: .userInitiated) { () -> (
+            [MediaSource], [FavoriteItem], [HistoryItem], [String], [String]
+        ) in
+            let defaults = UserDefaults.standard
+            func decode<T: Decodable>(_ key: String) -> T? {
+                guard let data = defaults.data(forKey: key) else { return nil }
+                do {
+                    return try JSONDecoder().decode(T.self, from: data)
+                } catch {
+                    defaults.set(data, forKey: key + ".backup")
+                    return nil
+                }
+            }
+            return (decode("sources") ?? [], decode("favorites") ?? [],
+                    decode("history") ?? [], decode("discoveredHosts") ?? [],
+                    decode("searchHistory") ?? [])
+        }.value
+        sources = snapshot.0
+        favorites = snapshot.1
+        history = snapshot.2
+        discoveredHosts = snapshot.3
+        searchHistory = snapshot.4
         loading = false
+        isLoaded = true
     }
 
     private func save<T: Encodable>(_ value: T, key: String) {
@@ -30,15 +57,6 @@ final class AppStore: ObservableObject {
         }
     }
 
-    private func load<T: Decodable>(key: String) -> T? {
-        guard let data = defaults.data(forKey: key) else { return nil }
-        do {
-            return try JSONDecoder().decode(T.self, from: data)
-        } catch {
-            defaults.set(data, forKey: key + ".backup")
-            return nil
-        }
-    }
 
     var enabledSources: [MediaSource] { sources.filter { $0.enabled } }
 

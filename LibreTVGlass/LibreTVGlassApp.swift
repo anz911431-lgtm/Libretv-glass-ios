@@ -7,9 +7,15 @@ struct LibreTVGlassApp: App {
     @StateObject private var settings = SettingsStore()
 
     init() {
-        KeychainStore.migrateProxyPassword()
-        // 播放时尊重静音开关之外的正常音频会话；切后台暂停由系统处理
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+        // 启动首帧优先：钥匙串迁移与音频会话设置都延后到首帧之后，
+        // 不堵主线程，避免进 App 时长时间白屏
+        DispatchQueue.global(qos: .utility).async {
+            KeychainStore.migrateProxyPassword()
+        }
+        DispatchQueue.main.async {
+            // 播放时尊重静音开关之外的正常音频会话；切后台暂停由系统处理
+            try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+        }
     }
 
     var body: some Scene {
@@ -47,10 +53,34 @@ enum AppTab: String, CaseIterable, Identifiable {
 }
 
 struct ContentView: View {
+    @EnvironmentObject private var store: AppStore
     @EnvironmentObject private var settings: SettingsStore
     @State private var tab: AppTab = .home
 
     var body: some View {
+        // 本地数据异步加载完成前先显示自然风格加载界面，不白屏
+        if store.isLoaded {
+            mainTabs
+        } else {
+            launchLoadingView
+        }
+    }
+
+    private var launchLoadingView: some View {
+        ZStack {
+            NatureBackground()
+            VStack(spacing: 14) {
+                Image(systemName: "tv")
+                    .font(.system(size: 44, weight: .light))
+                    .foregroundStyle(settings.accent)
+                Text("LibreTV Glass")
+                    .font(.system(size: 20, weight: .semibold))
+                ProgressView()
+            }
+        }
+    }
+
+    private var mainTabs: some View {
         // iOS 26 系统原生液态玻璃标签栏；低版本为系统标准标签栏。
         // 不再自绘滑块/手势，选中态、拖动与形变全部交给系统。
         TabView(selection: $tab) {
@@ -60,7 +90,7 @@ struct ContentView: View {
                         DetailView(item: item)
                     }
             }
-            .tabItem { Label(AppTab.home.title, systemImage: AppTab.home.icon) }
+            .tabItem { tabLabel(.home) }
             .tag(AppTab.home)
 
             NavigationStack {
@@ -69,21 +99,32 @@ struct ContentView: View {
                         DetailView(item: item)
                     }
             }
-            .tabItem { Label(AppTab.search.title, systemImage: AppTab.search.icon) }
+            .tabItem { tabLabel(.search) }
             .tag(AppTab.search)
 
             NavigationStack { FavoritesView() }
-                .tabItem { Label(AppTab.favorites.title, systemImage: AppTab.favorites.icon) }
+                .tabItem { tabLabel(.favorites) }
                 .tag(AppTab.favorites)
 
             NavigationStack { HistoryView() }
-                .tabItem { Label(AppTab.history.title, systemImage: AppTab.history.icon) }
+                .tabItem { tabLabel(.history) }
                 .tag(AppTab.history)
 
             NavigationStack { MineView() }
-                .tabItem { Label(AppTab.mine.title, systemImage: AppTab.mine.icon) }
+                .tabItem { tabLabel(.mine) }
                 .tag(AppTab.mine)
         }
         .tint(settings.accent)
+    }
+
+    /// 底栏图标统一空心描边：显式关掉符号填充变体，
+    /// 选中态也不被系统换成实心图标
+    private func tabLabel(_ tab: AppTab) -> some View {
+        Label {
+            Text(tab.title)
+        } icon: {
+            Image(systemName: tab.icon)
+                .symbolVariant(.none)
+        }
     }
 }

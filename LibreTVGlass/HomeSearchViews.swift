@@ -92,8 +92,9 @@ struct HomeView: View {
                 .padding(CGFloat(settings.pagePadding))
                 .padding(.bottom, 24)
             }
-            .homeScrollTracking { scrolled in
-                updateNavBarVisibility(scrolled: scrolled)
+            .homeScrollTracking(navBarHidden: navBarHidden) { hidden in
+                // 只在跨过迟滞阈值时才更新状态，避免滚动中高频重绘
+                if hidden != navBarHidden { navBarHidden = hidden }
             }
             .scrollDismissesKeyboard(.interactively)
             .refreshable { await reload() }
@@ -103,7 +104,7 @@ struct HomeView: View {
         .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
         .toolbar(navBarHidden ? .hidden : .visible, for: .navigationBar)
-        .animation(.easeInOut(duration: 0.25), value: navBarHidden)
+        // 不再叠加自有动画：工具栏显隐由系统动画，与滚动动画叠加会卡顿
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
@@ -131,17 +132,6 @@ struct HomeView: View {
             // 从详情页返回、切换标签时保留列表和翻页位置
             if loadedKey == reloadKey, !items.isEmpty { return }
             await reload()
-        }
-    }
-
-    /// 系统导航栏自动隐藏：内容上翻超过约 60pt 后整栏隐藏，
-    /// 滚回顶部（约 20pt 内）重新显示，带迟滞防抖；
-    /// 分类栏在滚动内容里，不参与隐藏。
-    private func updateNavBarVisibility(scrolled: CGFloat) {
-        if scrolled > 60, !navBarHidden {
-            navBarHidden = true
-        } else if scrolled < 20, navBarHidden {
-            navBarHidden = false
         }
     }
 
@@ -420,6 +410,7 @@ struct HomeView: View {
         }
         var perSource: [[VideoItem]] = Array(repeating: [], count: sources.count)
         var firstError: String? = nil
+        var lastPublish = Date.distantPast
         await withTaskGroup(of: (Int, [VideoItem], String?).self) { group in
             for (index, src) in sources.enumerated() {
                 let matchedID = matchedIDs[index]
@@ -440,16 +431,25 @@ struct HomeView: View {
                 guard current == generation else { continue }
                 perSource[index] = list
                 if firstError == nil { firstError = error }
-                // 增量上屏：按源的原始顺序合并已回来的结果，同名去重
-                let merged = perSource.flatMap { $0 }.uniqued { $0.name }
-                if !merged.isEmpty { items = sortedItems(merged) }
+                // 增量上屏节流：首批立即上屏，之后至多每 0.5 秒整表
+                // 赋值一次，避免源逐个回来时反复整表重绘卡住滚动/首帧
+                let now = Date()
+                if items.isEmpty || now.timeIntervalSince(lastPublish) > 0.5 {
+                    let merged = perSource.flatMap { $0 }.uniqued { $0.name }
+                    if !merged.isEmpty {
+                        items = sortedItems(merged)
+                        lastPublish = now
+                    }
+                }
             }
         }
         guard current == generation else { return }
+        // 收尾整表合并一次（节流期间未上屏的源结果在这里补齐）
+        let mergedAll = perSource.flatMap { $0 }.uniqued { $0.name }
+        if !mergedAll.isEmpty { items = sortedItems(mergedAll) }
         if settings.homeSort == .sourceOrder, !items.isEmpty {
-            withAnimation(.easeInOut(duration: 0.3)) {
-                items = arrangedForHome(items)
-            }
+            // 不带动画整表换序：动画重排整张网格是滚动卡顿来源之一
+            items = arrangedForHome(items)
         }
         loadedKey = key
         if items.isEmpty { errorText = firstError ?? "源站暂无数据" }
@@ -907,12 +907,19 @@ extension View {
     /// 旧实现用 GeometryReader + PreferenceKey 在命名坐标系里量
     /// 内容位置，真机上偏移值不更新，从不触发，故弃用。
     @ViewBuilder
-    func homeScrollTracking(_ action: @escaping (CGFloat) -> Void) -> some View {
+    func homeScrollTracking(navBarHidden: Bool,
+                            _ action: @escaping (Bool) -> Void) -> some View {
         if #available(iOS 18.0, *) {
-            self.onScrollGeometryChange(for: CGFloat.self) { geometry in
-                geometry.contentOffset.y + geometry.contentInsets.top
-            } action: { _, scrolled in
-                action(scrolled)
+            // 只监听「是否该隐藏」这个布尔量：变换里做迟滞
+            // （上翻超 90pt 隐藏、滚回 10pt 内显示），系统仅在
+            // 布尔翻转时回调，滚动途中不逐帧触发状态更新与整表重绘。
+            // 迟滞区间拉宽，也避免导航栏隐藏改变 contentInsets 后
+            // 公式跳变、临界区反复显隐把界面卡死。
+            self.onScrollGeometryChange(for: Bool.self) { geometry in
+                let scrolled = geometry.contentOffset.y + geometry.contentInsets.top
+                return navBarHidden ? scrolled > 10 : scrolled > 90
+            } action: { _, hidden in
+                action(hidden)
             }
         } else {
             self

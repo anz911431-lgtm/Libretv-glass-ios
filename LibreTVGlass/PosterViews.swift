@@ -105,7 +105,10 @@ struct VideoCard: View {
             .padding(.top, 8)
             .padding(.bottom, 10)
         }
-        .glassCard(interactive: true)
+        // 卡片用普通玻璃不用 interactive：同屏十几张 interactive
+        // 液态玻璃一起滚动合成开销大，是首页滚动卡顿主因之一；
+        // 按压反馈由 NavigationLink 本身提供
+        .glassCard(interactive: false)
         .clipShape(RoundedRectangle(cornerRadius: settings.radius, style: .continuous))
     }
 }
