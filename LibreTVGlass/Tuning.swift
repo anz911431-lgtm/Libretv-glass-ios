@@ -1494,15 +1494,23 @@ struct TuningPanelView: View {
                     .font(.system(size: 12.5 * settings.fontScale))
                     .foregroundStyle(.secondary)
             }
-            Picker(param.name, selection: Binding(
-                get: { tuning.choice(param.key) },
-                set: { tuning.setChoice(param.key, $0) })) {
-                ForEach(Array(param.options.enumerated()), id: \.offset) { index, option in
-                    Text(option).tag(index)
-                }
+            choicePicker(param)
+        }
+    }
+
+    @ViewBuilder
+    private func choicePicker(_ param: TuningChoiceParam) -> some View {
+        let picker = Picker(param.name, selection: Binding(
+            get: { tuning.choice(param.key) },
+            set: { tuning.setChoice(param.key, $0) })) {
+            ForEach(Array(param.options.enumerated()), id: \.offset) { index, option in
+                Text(option).tag(index)
             }
-            .pickerStyle(param.options.count <= 4 ? .segmented : .menu)
-            .labelsHidden()
+        }
+        if param.options.count <= 4 {
+            picker.pickerStyle(.segmented).labelsHidden()
+        } else {
+            picker.pickerStyle(.menu).labelsHidden()
         }
     }
 
