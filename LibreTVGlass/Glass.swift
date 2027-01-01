@@ -212,10 +212,11 @@ extension View {
         modifier(GlassCardModifier(interactive: interactive))
     }
 
-    /// 全 App 统一的毛玻璃导航栏（小标题）
+    /// 全 App 统一导航栏（小标题）：背景透明，顶部区域直接透出
+    /// NatureBackground 自然渐变，与页面背景融合，不再有一块
+    /// 突兀的白色/毛玻璃空白带
     func glassNavigationBar() -> some View {
-        toolbarBackground(.ultraThinMaterial, for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
+        toolbarBackground(.hidden, for: .navigationBar)
             .navigationBarTitleDisplayMode(.inline)
     }
 

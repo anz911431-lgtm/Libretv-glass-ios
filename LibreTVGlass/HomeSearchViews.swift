@@ -57,14 +57,18 @@ struct HomeView: View {
     @State private var navToggleLockedUntil = Date.distantPast   // 显隐翻转后的冷却截止时间，防临界点反馈环
     @State private var pendingNavHidden: Bool? = nil   // 冷却期内被暂缓的显隐目标
     @State private var navPendingTask: Task<Void, Never>? = nil
+    @StateObject private var scrollTracker = HomeScrollTracker()   // 方向累计（非 @Published，不逐帧重绘）
+    @State private var showBackToTop = false   // 离开顶部后显示回滚初始界面按钮
     @State private var guideTopic: String? = nil
     @State private var showGuide = false
 
     var body: some View {
         ZStack {
             NatureBackground()
+            ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: tuning.horizontalAlignment("homeContentAlignment"), spacing: tuning.v("homeSpacing")) {
+                    Color.clear.frame(height: 1).id("homeTopAnchor")
                     if store.enabledSources.isEmpty {
                         EmptyStateView(
                             icon: "antenna.radiowaves.left.and.right",
@@ -99,16 +103,39 @@ struct HomeView: View {
                 .padding(.bottom, tuning.v("homeBottomPadding"))
                 .offset(x: tuning.v("homeContentOffsetX"), y: tuning.v("homeContentOffsetY"))
             }
-            .homeScrollTracking(navBarHidden: navBarHidden, hideThreshold: tuning.d("navHideThreshold"), showThreshold: tuning.d("navShowThreshold")) { hidden in
-                requestNavBarHidden(hidden)
+            .homeScrollTracking { scrolled in
+                handleHomeScroll(scrolled)
             }
             .scrollDismissesKeyboard(.interactively)
             .refreshable { await reload() }
+            // 回滚初始界面：离开顶部后右下角（底栏上方）出现玻璃三角按钮
+            .overlay(alignment: .bottomTrailing) {
+                if showBackToTop {
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.45)) {
+                            proxy.scrollTo("homeTopAnchor", anchor: .top)
+                        }
+                    } label: {
+                        Image(systemName: "triangle.fill")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(tuning.c("accentColor", fallback: settings.accent))
+                            .frame(width: 46, height: 46)
+                            .liquidGlassCircle()
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("回到顶部")
+                    .padding(.trailing, 18)
+                    .padding(.bottom, 86)
+                    .transition(.scale(scale: 0.6).combined(with: .opacity))
+                }
+            }
+            .animation(.spring(response: 0.38, dampingFraction: 0.78), value: showBackToTop)
+            }
         }
         .navigationTitle("LibreTV Glass")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
-        .toolbarBackground(.visible, for: .navigationBar)
+        // 顶部背景透明，透出自然渐变与页面融合，不再有白色空白带
+        .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar(navBarHidden ? .hidden : .visible, for: .navigationBar)
         // 显隐动画只在状态翻转时由 applyNavBarHidden 的 withAnimation 驱动
         .toolbar {
@@ -144,9 +171,45 @@ struct HomeView: View {
 
     // MARK: 顶部导航栏自动隐藏（平滑显隐 + 防临界点反馈环）
 
+    /// 方向式显隐（类似 YouTube）：内容向上滚动（往上翻）累计超过
+    /// navHideThreshold 才隐藏顶部，往下翻累计超过其一半才显示；
+    /// 滚回顶部附近（navShowThreshold 内）立即显示。方向累计在
+    /// HomeScrollTracker 里（非 @Published），逐帧回调不触发整表重绘，
+    /// 只有显隐翻转与回顶按钮显隐才更新状态。方向反转即清零累计，
+    /// 临界点慢速反复滑动不会反复翻转；翻转后的冷却见下方。
+    private func handleHomeScroll(_ scrolled: Double) {
+        let tracker = scrollTracker
+        let delta = scrolled - tracker.lastOffset
+        tracker.lastOffset = scrolled
+
+        let shouldShowBackToTop = scrolled > 600
+        if shouldShowBackToTop != showBackToTop {
+            showBackToTop = shouldShowBackToTop
+        }
+
+        if scrolled <= tuning.d("navShowThreshold") {
+            tracker.accumulated = 0
+            requestNavBarHidden(false)
+            return
+        }
+        guard delta != 0 else { return }
+        if (delta > 0) != (tracker.accumulated > 0) {
+            tracker.accumulated = 0   // 方向反转，清零重新累计
+        }
+        tracker.accumulated += delta
+        let hideDistance = max(tuning.d("navHideThreshold"), 20)
+        if tracker.accumulated > hideDistance {
+            tracker.accumulated = 0
+            requestNavBarHidden(true)
+        } else if tracker.accumulated < -max(hideDistance * 0.5, 24) {
+            tracker.accumulated = 0
+            requestNavBarHidden(false)
+        }
+    }
+
     /// 显隐翻转入口。导航栏显隐会改变 contentInsets/安全区，偏移量随之
     /// 跳变，临界点慢速反复滑动时容易形成显隐反复翻转的反馈环：
-    /// 抖动、甚至卡死。故翻转后锁 0.55 秒，冷却期内反向请求先暂缓、
+    /// 抖动、甚至卡死。故翻转后按 navCooldown 冷却，冷却期内反向请求先暂缓、
     /// 冷却结束再按最新目标补执行（期间滑回则取消），不丢最终状态。
     private func requestNavBarHidden(_ hidden: Bool) {
         guard hidden != navBarHidden else {
@@ -171,7 +234,7 @@ struct HomeView: View {
         }
     }
 
-    /// 只在状态翻转这一刻用 0.4 秒 easeInOut 驱动显隐，过程平滑不跳变；
+    /// 只在状态翻转这一刻用 navAnimDuration 时长 easeInOut 驱动显隐，过程平滑不跳变；
     /// 不对滚动偏移逐帧加动画，不与滚动手势冲突。
     private func applyNavBarHidden(_ hidden: Bool) {
         pendingNavHidden = nil
@@ -959,27 +1022,26 @@ enum FuzzySearch {
     }
 }
 
+/// 首页滚动方向累计器：普通引用类型、无 @Published，
+/// 逐帧写入不触发 SwiftUI 重绘（防滚动卡顿的关键）。
+final class HomeScrollTracker: ObservableObject {
+    var lastOffset: Double = 0
+    var accumulated: Double = 0
+}
+
 extension View {
-    /// 首页滚动距离监听（导航栏自动隐藏用）。iOS 18+ 用系统
-    /// onScrollGeometryChange 直接读 contentOffset，可靠跟手；
-    /// 旧系统不监听（导航栏保持显示）。
-    /// 旧实现用 GeometryReader + PreferenceKey 在命名坐标系里量
-    /// 内容位置，真机上偏移值不更新，从不触发，故弃用。
+    /// 首页滚动位置监听（顶部方向式显隐 + 回顶按钮用）。
+    /// iOS 18+ 用系统 onScrollGeometryChange 直接读 contentOffset，
+    /// 可靠跟手；旧系统不监听（顶部保持显示、无回顶按钮）。
+    /// 回调只写 HomeScrollTracker 并在状态翻转时更新 @State，
+    /// 不逐帧重绘整表。方向累计与防抖见 handleHomeScroll。
     @ViewBuilder
-    func homeScrollTracking(navBarHidden: Bool, hideThreshold: Double = 110,
-                            showThreshold: Double = 10,
-                            _ action: @escaping (Bool) -> Void) -> some View {
+    func homeScrollTracking(_ action: @escaping (Double) -> Void) -> some View {
         if #available(iOS 18.0, *) {
-            // 只监听「是否该隐藏」这个布尔量：变换里做迟滞
-            // （上翻超 110pt 隐藏、滚回 10pt 内显示，区间 100pt，
-            // 大于显隐引起的 contentInsets 跳变量），系统仅在
-            // 布尔翻转时回调，滚动途中不逐帧触发状态更新与整表重绘。
-            // 翻转后的平滑动画与冷却防反馈环见 requestNavBarHidden。
-            self.onScrollGeometryChange(for: Bool.self) { geometry in
-                let scrolled = geometry.contentOffset.y + geometry.contentInsets.top
-                return navBarHidden ? scrolled > showThreshold : scrolled > hideThreshold
-            } action: { _, hidden in
-                action(hidden)
+            self.onScrollGeometryChange(for: Double.self) { geometry in
+                Double(geometry.contentOffset.y + geometry.contentInsets.top)
+            } action: { _, scrolled in
+                action(scrolled)
             }
         } else {
             self

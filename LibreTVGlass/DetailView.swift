@@ -14,28 +14,42 @@ struct DetailView: View {
         item.lines.indices.contains(selectedLineIndex) ? item.lines[selectedLineIndex] : item.lines.first
     }
 
+    /// 可播线路（网页播放页线路不展示，保留自动跳过逻辑）；
+    /// 全部为网页页时退回展示全部但置灰不可选
+    private var playableLines: [(index: Int, line: PlayLine)] {
+        item.lines.enumerated()
+            .filter { !PlaybackURLClassifier.isWebPageLine($0.element) }
+            .map { (index: $0.offset, line: $0.element) }
+    }
+
     var body: some View {
         ZStack {
             NatureBackground()
             ScrollView {
-                VStack(alignment: tuning.horizontalAlignment("detailContentAlignment"), spacing: tuning.v("detailSpacing")) {
-                    headerCard
-                    if item.lines.count > 1 {
-                        linePicker
+                VStack(alignment: .leading, spacing: tuning.v("detailSpacing")) {
+                    headerSection
+                    VStack(alignment: .leading, spacing: tuning.v("detailSpacing")) {
+                        if item.lines.count > 1 {
+                            linePicker
+                        }
+                        // 简介紧跟播放线路，选集放最下方
+                        if tuning.b("showDetailIntro"), !item.content.isEmpty {
+                            introSection
+                        }
+                        episodeSection
                     }
-                    // 简介紧跟播放线路，选集放最下方
-                    if tuning.b("showDetailIntro"), !item.content.isEmpty {
-                        introCard
-                    }
-                    episodeSection
+                    .padding(.horizontal, tuning.v("detailPadding"))
+                    .offset(x: tuning.v("detailContentOffsetX"), y: tuning.v("detailContentOffsetY"))
                 }
-                .padding(tuning.v("detailPadding"))
                 .padding(.bottom, tuning.v("detailBottomPadding"))
-                .offset(x: tuning.v("detailContentOffsetX"), y: tuning.v("detailContentOffsetY"))
             }
+            .ignoresSafeArea(edges: .top)
         }
-        .navigationTitle(item.name)
-        .glassNavigationBar()
+        // 标题只在内容里出现一次，导航栏不重复；顶部透明，
+        // 系统返回按钮（iOS 26 玻璃圆形）浮在头图上，侧滑返回保留
+        .navigationTitle("")
+        .toolbarBackground(.hidden, for: .navigationBar)
+        .navigationBarTitleDisplayMode(.inline)
         .task {
             await refreshDetailIfNeeded()
             selectFirstPlayableLineIfNeeded()
@@ -54,12 +68,24 @@ struct DetailView: View {
         return item.locate(lineName: entry.lineName, episodeURL: entry.episodeURL)
     }
 
-    private var headerCard: some View {
-        HStack(alignment: .top, spacing: tuning.v("detailHeaderSpacing")) {
+    // MARK: 头图 + 标题区
+
+    private var headerSection: some View {
+        VStack(alignment: .leading, spacing: tuning.v("detailHeaderSpacing")) {
             if tuning.b("showDetailPoster") {
-                PosterImage(urlString: item.posterURL, cornerRadius: settings.radius * tuning.v("detailPosterRadiusFactor"))
-                    .frame(width: tuning.v("detailPosterWidth"))
+                // 海报大图氛围头图：铺满顶部，向下渐隐融入自然背景
+                headerPoster
+                    .frame(maxWidth: .infinity)
+                    .frame(height: tuning.v("detailPosterWidth") * 2.6)
+                    .clipped()
+                    .mask(
+                        LinearGradient(
+                            colors: [.black, .black, .black.opacity(0)],
+                            startPoint: .top, endPoint: .bottom)
+                    )
                     .offset(x: tuning.v("detailPosterOffsetX"), y: tuning.v("detailPosterOffsetY"))
+            } else {
+                Color.clear.frame(height: 60)
             }
             VStack(alignment: .leading, spacing: tuning.v("detailTextSpacing")) {
                 Text(item.name)
@@ -74,23 +100,20 @@ struct DetailView: View {
                         .font(.system(size: tuning.v("detailMetaSize") * settings.fontScale))
                         .lineSpacing(tuning.v("detailMetaLineSpacing"))
                         .foregroundStyle(tuning.c("detailMetaColor", fallback: tuning.c("secondaryTextColor", fallback: .secondary)))
+                        .lineLimit(1)
                 }
                 if !item.actor.isEmpty {
-                    Text("主演：\(item.actor)")
-                        .font(.system(size: tuning.v("detailSubMetaSize") * settings.fontScale))
-                        .foregroundStyle(tuning.c("detailSubMetaColor", fallback: tuning.c("secondaryTextColor", fallback: .secondary)))
-                        .lineLimit(2)
-                }
-                if !item.director.isEmpty {
-                    Text("导演：\(item.director)")
+                    Text("主演  " + actorLine)
                         .font(.system(size: tuning.v("detailSubMetaSize") * settings.fontScale))
                         .foregroundStyle(tuning.c("detailSubMetaColor", fallback: tuning.c("secondaryTextColor", fallback: .secondary)))
                         .lineLimit(1)
+                        .truncationMode(.tail)
                 }
-                if settings.showSourceBadge && tuning.b("showDetailSource") {
-                    Text("来源：\(item.sourceName)")
-                        .font(.system(size: tuning.v("detailSourceSize") * settings.fontScale))
-                        .foregroundStyle(tuning.c("detailSourceColor", fallback: tuning.c("accentColor", fallback: settings.accent)))
+                if !subMetaLine.isEmpty {
+                    Text(subMetaLine)
+                        .font(.system(size: tuning.v("detailSubMetaSize") * settings.fontScale))
+                        .foregroundStyle(tuning.c("detailSubMetaColor", fallback: tuning.c("secondaryTextColor", fallback: .secondary)))
+                        .lineLimit(1)
                 }
                 HStack(spacing: tuning.v("detailActionSpacing")) {
                     Button {
@@ -103,6 +126,7 @@ struct DetailView: View {
                         Label(resumeTarget.map { "续看 " + $0.line.episodes[$0.index].name } ?? "播放",
                               systemImage: "play.fill")
                             .lineLimit(1)
+                            .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(GlassButtonStyle(prominent: true))
                     .disabled(selectedLine == nil)
@@ -111,38 +135,125 @@ struct DetailView: View {
                         store.toggleFavorite(item)
                     } label: {
                         Image(systemName: store.isFavorite(item) ? "heart.fill" : "heart")
+                            .font(.system(size: 17, weight: .medium))
+                            .foregroundStyle(tuning.c("accentColor", fallback: settings.accent))
+                            .frame(width: 46, height: 46)
+                            .liquidGlassCircle()
                     }
-                    .buttonStyle(GlassButtonStyle())
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(store.isFavorite(item) ? "取消收藏" : "收藏")
                 }
                 .padding(.top, tuning.v("detailActionTopPadding"))
             }
-            Spacer(minLength: 0)
+            .padding(.horizontal, tuning.v("detailPadding"))
         }
-        .padding(tuning.v("detailCardPadding"))
-        .glassCard()
     }
 
-    private var linePicker: some View {
-        VStack(alignment: .leading, spacing: tuning.v("lineSectionSpacing")) {
-            SectionTitle(text: "播放线路")
-            ScrollView(.horizontal, showsIndicators: false) {
-                GlassSegmented(
-                    options: item.lines.enumerated().map { index, line in
-                        (value: index,
-                         label: PlaybackURLClassifier.isWebPageLine(line)
-                             ? "\(line.name)（网页页）" : line.name)
-                    },
-                    selection: $selectedLineIndex
-                )
-            }
-            let webLines = item.lines.filter { PlaybackURLClassifier.isWebPageLine($0) }
-            if !webLines.isEmpty {
-                Text("标「网页页」的线路是网页播放页地址（如 /share/ 类），App 内播不了，播放时会自动跳过换其他线路。")
-                    .font(.system(size: tuning.v("detailSourceSize") * settings.fontScale))
-                    .foregroundStyle(tuning.c("secondaryTextColor", fallback: .secondary))
+    /// 头图海报：全宽铺满裁剪（不用 2:3 比例锁定的 PosterImage）
+    private var headerPoster: some View {
+        AsyncImage(url: URL(string: item.posterURL)) { phase in
+            switch phase {
+            case .success(let image):
+                image.resizable().scaledToFill()
+            case .failure:
+                headerPlaceholder
+            case .empty:
+                ZStack {
+                    tuning.c("posterLoadingBgColor", fallback: tuning.c("primaryTextColor", fallback: .primary).opacity(0.06))
+                    ProgressView()
+                }
+            @unknown default:
+                headerPlaceholder
             }
         }
     }
+
+    private var headerPlaceholder: some View {
+        LinearGradient(
+            colors: [tuning.c("posterPlaceholderStartColor", fallback: Color(red: 0.75, green: 0.85, blue: 0.72)),
+                     tuning.c("posterPlaceholderEndColor", fallback: Color(red: 0.55, green: 0.72, blue: 0.62))],
+            startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
+
+    /// 主演一行：源站逗号分隔改「 / 」分隔，超长截断
+    private var actorLine: String {
+        item.actor
+            .components(separatedBy: CharacterSet(charactersIn: ",，、/"))
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+            .joined(separator: " / ")
+    }
+
+    /// 导演与来源低调合并一行（来源受原开关控制）
+    private var subMetaLine: String {
+        var parts: [String] = []
+        if !item.director.isEmpty { parts.append("导演  \(item.director)") }
+        if settings.showSourceBadge && tuning.b("showDetailSource") {
+            parts.append("来源  \(item.sourceName)")
+        }
+        return parts.joined(separator: "   ")
+    }
+
+    // MARK: 播放线路（人话命名）
+
+    private var linePicker: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: tuning.v("segmentedSpacing")) {
+                if playableLines.isEmpty {
+                    // 全部是网页播放页：置灰展示、不可选
+                    ForEach(Array(item.lines.enumerated()), id: \.offset) { index, _ in
+                        lineCapsule(title: lineDisplayName(index), selected: false, enabled: false) {}
+                    }
+                } else {
+                    ForEach(Array(playableLines.enumerated()), id: \.offset) { order, entry in
+                        lineCapsule(title: lineDisplayName(order),
+                                    selected: selectedLineIndex == entry.index,
+                                    enabled: true) {
+                            withAnimation(.spring(response: 0.35, dampingFraction: 0.78)) {
+                                selectedLineIndex = entry.index
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(.vertical, 2)
+        }
+    }
+
+    private func lineDisplayName(_ order: Int) -> String {
+        let numerals = ["一", "二", "三", "四", "五", "六", "七", "八", "九", "十"]
+        return order < numerals.count ? "线路\(numerals[order])" : "线路\(order + 1)"
+    }
+
+    private func lineCapsule(title: String, selected: Bool, enabled: Bool,
+                             action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: tuning.v("segmentedFontSize") * settings.fontScale,
+                              weight: selected ? tuning.weight("segmentedSelectedWeight")
+                                               : tuning.weight("segmentedWeight")))
+                .foregroundStyle(selected
+                                 ? tuning.c("segmentedSelectedTextColor", fallback: Color.white)
+                                 : tuning.c("segmentedTextColor", fallback: tuning.c("primaryTextColor", fallback: .primary).opacity(0.75)))
+                .padding(.horizontal, tuning.v("segmentedPadH") + 4)
+                .padding(.vertical, tuning.v("segmentedPadV") + 2)
+                .background(
+                    Capsule().fill(selected
+                                   ? AnyShapeStyle(tuning.c("segmentedSelectedBgColor", fallback: tuning.c("accentColor", fallback: settings.accent)))
+                                   : AnyShapeStyle(.ultraThinMaterial))
+                )
+                .overlay(Capsule().stroke(
+                    tuning.b("showSegmentedStroke")
+                        ? tuning.c("segmentedStrokeColor", fallback: Color.white.opacity(0.40))
+                        : Color.clear,
+                    lineWidth: tuning.v("segmentedStrokeWidth")))
+                .opacity(enabled ? 1 : 0.45)
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+    }
+
+    // MARK: 选集（紧凑胶囊网格）
 
     private var episodeSection: some View {
         VStack(alignment: .leading, spacing: tuning.v("episodeSectionSpacing")) {
@@ -158,41 +269,13 @@ struct DetailView: View {
                         .foregroundStyle(tuning.c("secondaryTextColor", fallback: .secondary))
                 }
             }
-            if let line = selectedLine, line.episodes.count == 1 {
-                // 只有一集：不画分隔线，只留高度合适的玻璃框
-                episodeCell(line: line, index: 0, episode: line.episodes[0])
-                    .frame(minHeight: tuning.v("episodeSingleMinHeight"))
-                    .glassCard()
-            } else if let line = selectedLine {
-                // 玻璃框 + 分隔线：全部选集在一个大玻璃框内，
-                // 每行 4 集，行间与列间用分隔线划分，不再是独立小卡片
-                VStack(spacing: 0) {
-                    let rows = episodeRows(line)
-                    ForEach(Array(rows.enumerated()), id: \.offset) { rowIndex, row in
-                        HStack(spacing: 0) {
-                            ForEach(Array(row.enumerated()), id: \.offset) { columnIndex, entry in
-                                episodeCell(line: line, index: entry.index,
-                                            episode: entry.episode)
-                                if columnIndex < 3, tuning.b("showEpisodeDividers") {
-                                    Divider().background(tuning.c("episodeDividerColor", fallback: Color.primary.opacity(0.2)))
-                                }
-                            }
-                            // 最后一行不满 4 集时补齐空格，保持列宽一致
-                            if row.count < 4 {
-                                ForEach(row.count..<4, id: \.self) { _ in
-                                    if tuning.b("showEpisodeDividers") {
-                                        Divider().background(tuning.c("episodeDividerColor", fallback: Color.primary.opacity(0.2)))
-                                    }
-                                    Color.clear.frame(maxWidth: .infinity)
-                                }
-                            }
-                        }
-                        if rowIndex < rows.count - 1, tuning.b("showEpisodeDividers") {
-                            Divider().background(tuning.c("episodeDividerColor", fallback: Color.primary.opacity(0.2)))
-                        }
+            if let line = selectedLine, !line.episodes.isEmpty {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4),
+                          spacing: 8) {
+                    ForEach(Array(line.episodes.enumerated()), id: \.offset) { index, episode in
+                        episodeCapsule(line: line, index: index, episode: episode)
                     }
                 }
-                .glassCard()
             } else {
                 EmptyStateView(icon: "play.slash",
                                title: "暂无播放地址",
@@ -208,48 +291,67 @@ struct DetailView: View {
         }
     }
 
-    /// 选集按每行 4 集分行
-    private func episodeRows(_ line: PlayLine) -> [[(index: Int, episode: Episode)]] {
-        let entries = line.episodes.enumerated().map { (index: $0.offset, episode: $0.element) }
-        return stride(from: 0, to: entries.count, by: 4).map {
-            Array(entries[$0..<min($0 + 4, entries.count)])
-        }
-    }
-
-    private func episodeCell(line: PlayLine, index: Int, episode: Episode) -> some View {
-        Button {
+    private func episodeCapsule(line: PlayLine, index: Int, episode: Episode) -> some View {
+        let isResume = resumeTarget.map { $0.line.name == line.name && $0.index == index } ?? false
+        let history = store.historyEntry(for: episode.url)
+        let watched = history != nil
+        return Button {
             playContext = PlayContext(item: item, line: line, episodeIndex: index)
         } label: {
-            VStack(spacing: tuning.v("episodeCellSpacing")) {
-                Text(episode.name)
-                    .font(.system(size: tuning.v("episodeFontSize") * settings.fontScale,
-                                  weight: tuning.weight("episodeWeight")))
-                    .foregroundStyle(tuning.c("episodeTextColor", fallback: tuning.c("primaryTextColor", fallback: .primary)))
-                    .lineLimit(1)
-                if PlaybackURLClassifier.isWebPage(episode.url) {
-                    Text("网页页")
-                        .font(.system(size: tuning.v("episodeWebLabelSize") * settings.fontScale))
-                        .foregroundStyle(tuning.c("warningColor", fallback: .orange))
+            Text(episode.name)
+                .font(.system(size: tuning.v("episodeFontSize") * settings.fontScale,
+                              weight: isResume ? .semibold : tuning.weight("episodeWeight")))
+                .foregroundStyle(isResume
+                                 ? Color.white
+                                 : tuning.c("episodeTextColor", fallback: tuning.c("primaryTextColor", fallback: .primary))
+                                    .opacity(watched ? 0.55 : 1))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .frame(maxWidth: .infinity,
+                       minHeight: max(tuning.v("episodeCellMinHeight") - 8, 32))
+                .background(
+                    Capsule().fill(isResume
+                                   ? AnyShapeStyle(tuning.c("accentColor", fallback: settings.accent))
+                                   : (tuning.hasColorOverride("episodeCellBgColor")
+                                      ? AnyShapeStyle(tuning.c("episodeCellBgColor", fallback: Color.clear))
+                                      : AnyShapeStyle(.ultraThinMaterial)))
+                )
+                .overlay(alignment: .topTrailing) {
+                    // 看过小点 / 网页页橙点
+                    if PlaybackURLClassifier.isWebPage(episode.url) {
+                        Circle()
+                            .fill(tuning.c("warningColor", fallback: Color.orange))
+                            .frame(width: 6, height: 6)
+                            .padding(5)
+                    } else if watched && !isResume {
+                        Circle()
+                            .fill(tuning.c("accentColor", fallback: settings.accent).opacity(0.7))
+                            .frame(width: 6, height: 6)
+                            .padding(5)
+                    }
                 }
-                if tuning.b("showEpisodeProgress"),
-                   let entry = store.historyEntry(for: episode.url),
-                   entry.progress > 0.02, entry.progress < 0.98 {
-                    ProgressView(value: entry.progress)
-                        .tint(tuning.c("episodeProgressColor", fallback: tuning.c("accentColor", fallback: settings.accent)))
-                        .scaleEffect(y: tuning.v("episodeProgressScaleY"))
+                .overlay(alignment: .bottom) {
+                    if tuning.b("showEpisodeProgress"),
+                       let entry = history,
+                       entry.progress > 0.02, entry.progress < 0.98 {
+                        GeometryReader { geo in
+                            Capsule()
+                                .fill(tuning.c("episodeProgressColor", fallback: tuning.c("accentColor", fallback: settings.accent)))
+                                .frame(width: geo.size.width * entry.progress, height: 3)
+                        }
+                        .frame(height: 3)
+                        .padding(.horizontal, 10)
+                        .padding(.bottom, 4)
+                    }
                 }
-            }
-            .frame(maxWidth: .infinity, minHeight: tuning.v("episodeCellMinHeight"))
-            .background(tuning.hasColorOverride("episodeCellBgColor")
-                        ? tuning.c("episodeCellBgColor", fallback: Color.clear) : Color.clear)
-            .padding(.vertical, tuning.v("episodeCellPadV"))
-            .padding(.horizontal, tuning.v("episodeCellPadH"))
-            .contentShape(Rectangle())
+                .contentShape(Capsule())
         }
         .buttonStyle(.plain)
     }
 
-    private var introCard: some View {
+    // MARK: 简介（不套框）
+
+    private var introSection: some View {
         VStack(alignment: .leading, spacing: tuning.v("introSpacing")) {
             SectionTitle(text: "简介")
             Text(item.content)
@@ -259,9 +361,7 @@ struct DetailView: View {
                 .lineSpacing(tuning.v("introLineSpacing"))
                 .multilineTextAlignment(tuning.textAlignment("introAlignment"))
         }
-        .padding(tuning.v("detailCardPadding"))
         .frame(maxWidth: .infinity, alignment: .leading)
-        .glassCard()
     }
 
     /// 当前选中的是网页播放页线路时，默认切到第一条可播线路
