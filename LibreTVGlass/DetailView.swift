@@ -80,7 +80,7 @@ struct DetailView: View {
                 // 向下渐隐融入自然背景
                 headerPoster
                     .frame(maxWidth: .infinity)
-                    .frame(height: tuning.v("detailPosterWidth") * 4.2)
+                    .frame(height: tuning.v("detailPosterWidth") * 3.6)
                     .offset(x: tuning.v("detailPosterOffsetX"), y: tuning.v("detailPosterOffsetY"))
             } else {
                 Color.clear.frame(height: 60)
@@ -156,6 +156,7 @@ struct DetailView: View {
             switch phase {
             case .success(let image):
                 image.resizable()
+                    .interpolation(.high)
                     .scaledToFill()
                     .frame(width: geo.size.width, height: geo.size.height,
                            alignment: .top)
