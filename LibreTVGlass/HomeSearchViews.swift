@@ -66,6 +66,8 @@ struct HomeView: View {
             ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: tuning.horizontalAlignment("homeContentAlignment"), spacing: tuning.v("homeSpacing")) {
+                    Color.clear.frame(height: 1).id("homeTopAnchor")
+                        .padding(.bottom, -tuning.v("homeSpacing"))
                     if store.enabledSources.isEmpty {
                         EmptyStateView(
                             icon: "antenna.radiowaves.left.and.right",
@@ -83,9 +85,17 @@ struct HomeView: View {
                                            title: "加载失败",
                                            message: errorText)
                         }
-                        VideoGrid(items: items)
+                        if settings.homeLayout == .list {
+                            VideoList(items: items)
+                        } else {
+                            VideoGrid(items: items)
+                        }
                         if loading {
-                            HStack { Spacer(); ProgressView(); Spacer() }
+                            HStack(spacing: 8) { Spacer(); ProgressView()
+                                Text(items.isEmpty ? "正在加载资源…" : "加载中…")
+                                    .font(.system(size: 13 * settings.fontScale))
+                                    .foregroundStyle(.secondary)
+                                Spacer() }
                                 .padding(.vertical, tuning.v("homeLoadingPadding"))
                         } else if canLoadMore, !items.isEmpty {
                             Button("加载更多") {
@@ -99,7 +109,6 @@ struct HomeView: View {
                 .padding(CGFloat(settings.pagePadding))
                 .padding(.bottom, tuning.v("homeBottomPadding"))
                 .offset(x: tuning.v("homeContentOffsetX"), y: tuning.v("homeContentOffsetY"))
-                .id("homeTopAnchor")
             }
             .homeScrollTracking { scrolled in
                 handleHomeScroll(scrolled)
@@ -130,40 +139,19 @@ struct HomeView: View {
             .animation(.spring(response: 0.38, dampingFraction: 0.78), value: showBackToTop)
             }
         }
-        .overlay(alignment: .top) {
-            Color.clear
-                .frame(height: 0)
-                .background(.ultraThinMaterial)   // 背景默认向上铺满顶部安全区
-                .allowsHitTesting(false)
+        // 顶部区域整体自绘在内容层：显隐只改透明度/位移，
+        // safeAreaInset 高度恒定，列表位置不随显隐跳动；
+        // 隐藏时标题、说明按钮、毛玻璃层一起彻底消失
+        .safeAreaInset(edge: .top) {
+            homeTopBar
+                .frame(height: 52)
+                .opacity(navBarHidden ? 0 : 1)
+                .offset(y: navBarHidden ? -52 : 0)
+                .allowsHitTesting(!navBarHidden)
         }
-        .navigationTitle("LibreTV Glass")
+        .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
-        // 毛玻璃画在首页自己的内容层上，右滑返回时跟着首页走；
-        // 若用系统导航栏背景，过渡中会盖住详情页头图
-        .toolbarBackground(.hidden, for: .navigationBar)
-        .toolbar(navBarHidden ? .hidden : .visible, for: .navigationBar)
-        // 显隐动画只在状态翻转时由 applyNavBarHidden 的 withAnimation 驱动
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    ForEach(guideTopicTitles, id: \.self) { topic in
-                        Button(topic) {
-                            guideTopic = topic
-                            showGuide = true
-                        }
-                    }
-                    Divider().background(tuning.c("dividerColor", fallback: Color.clear))
-                    Button("全部说明") {
-                        guideTopic = nil
-                        showGuide = true
-                    }
-                } label: {
-                    Image(systemName: "book")
-                        .foregroundStyle(tuning.c("guideButtonColor", fallback: tuning.c("accentColor", fallback: settings.accent)))
-                }
-                .accessibilityLabel("使用说明")
-            }
-        }
+        .toolbar(.hidden, for: .navigationBar)
         .navigationDestination(isPresented: $showGuide) {
             GuideView(initialNode: guideTopic)
         }
@@ -171,6 +159,38 @@ struct HomeView: View {
             // 从详情页返回、切换标签时保留列表和翻页位置
             if loadedKey == reloadKey, !items.isEmpty { return }
             await reload()
+        }
+    }
+
+
+    /// 首页顶部区域（标题 + 使用说明 + 毛玻璃），整体随显隐一起动
+    private var homeTopBar: some View {
+        ZStack {
+            Rectangle().fill(.ultraThinMaterial)
+                .ignoresSafeArea(edges: .top)
+            Text("LibreTV Glass")
+                .font(.system(size: 17, weight: .semibold))
+            HStack {
+                Spacer()
+                        Menu {
+                            ForEach(guideTopicTitles, id: \.self) { topic in
+                                Button(topic) {
+                                    guideTopic = topic
+                                    showGuide = true
+                                }
+                            }
+                            Divider().background(tuning.c("dividerColor", fallback: Color.clear))
+                            Button("全部说明") {
+                                guideTopic = nil
+                                showGuide = true
+                            }
+                        } label: {
+                            Image(systemName: "book")
+                                .foregroundStyle(tuning.c("guideButtonColor", fallback: tuning.c("accentColor", fallback: settings.accent)))
+                        }
+                        .accessibilityLabel("使用说明")
+            }
+            .padding(.horizontal, 16)
         }
     }
 

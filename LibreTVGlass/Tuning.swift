@@ -17,6 +17,37 @@ struct TuningParam: Identifiable {
     var range: ClosedRange<Double>
     var step: Double
     var id: String { key }
+
+    /// 给作者看的详细说明：这项控制什么、调大调小分别什么效果
+    var detail: String {
+        let effect: String
+        if name.contains("偏移") {
+            effect = "调大向右/向下移，调小（负数）向左/向上移，0 为原位"
+        } else if name.contains("透明") || name.contains("不透明") {
+            effect = "调大更实、更遮背景，调小更透、更融背景"
+        } else if name.contains("间距") || name.contains("间隔") {
+            effect = "调大元素之间更松散，调小更紧凑"
+        } else if name.contains("字号") || name.contains("字体") || name.contains("大小") {
+            effect = "调大更醒目但占地方，调小更精致但费眼"
+        } else if name.contains("圆角") {
+            effect = "调大更圆润柔和，调小更方正利落"
+        } else if name.contains("时长") || name.contains("时间") || name.contains("冷却") {
+            effect = "调大动画/等待更慢更稳，调小更跟手但可能抖"
+        } else if name.contains("阈值") || name.contains("距离") {
+            effect = "调大需要滑更远才触发，调小更灵敏"
+        } else if name.contains("模糊") {
+            effect = "调大背景更虚、前景更突出，调小背景更清晰"
+        } else if name.contains("缩放") || name.contains("倍") {
+            effect = "调大整体放大，调小整体缩小"
+        } else if name.contains("宽") || name.contains("高") || name.contains("粗") || name.contains("厚") {
+            effect = "调大更粗壮醒目，调小更纤细轻盈"
+        } else if name.contains("弹簧") || name.contains("阻尼") {
+            effect = "影响动画弹性手感，调大更弹/更稳，调小更软/更晃"
+        } else {
+            effect = "调大增强该效果，调小减弱该效果"
+        }
+        return "「\(group)」分组，控制\(name)。\(effect)。范围 \(range.lowerBound)–\(range.upperBound)，步进 \(step)，默认 \(defaultValue)。"
+    }
 }
 
 
@@ -739,6 +770,28 @@ final class TuningStore: ObservableObject {
         return Self.numericDefaults[key] ?? 0
     }
 
+    /// 高品质预设：一键套用整套数值（只改列出的项，其余保持）
+    static let presets: [(name: String, desc: String, values: [String: Double])] = [
+        ("清新森绿", "默认自然风，间距适中、玻璃轻透",
+         ["tabIconSize": 20, "categorySpacing": 8.4, "navHideThreshold": 75]),
+        ("大字易读", "字号放大、间距拉开，适合远看",
+         ["cardTitleSize": 17, "cardSubtitleSize": 13, "categoryFontSize": 16, "tabIconSize": 24]),
+        ("紧凑信息流", "小字密排，一屏看更多",
+         ["cardTitleSize": 13, "cardSubtitleSize": 11, "categoryFontSize": 13, "tabIconSize": 18]),
+        ("沉浸影院", "顶部更晚隐藏、动画更缓，氛围感强",
+         ["navHideThreshold": 110, "navAnimDuration": 0.35, "tabIconSize": 22]),
+        ("极简轻盈", "元素缩小、留白增多",
+         ["tabIconSize": 18, "categorySpacing": 12, "cardTitleSize": 14]),
+    ]
+
+    func applyPreset(_ values: [String: Double]) {
+        for (key, value) in values where Self.params.contains(where: { $0.key == key }) {
+            self.values[key] = value
+        }
+        UserDefaults.standard.set(self.values, forKey: defaultsKey)
+        objectWillChange.send()
+    }
+
     func set(_ key: String, _ value: Double) {
         values[key] = value
         UserDefaults.standard.set(values, forKey: defaultsKey)
@@ -1160,6 +1213,7 @@ struct TuningPanelView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     headerCard
+                    presetCard
                     if query.isEmpty || "背景图片".contains(query)
                         || "background".localizedCaseInsensitiveContains(query) {
                         backgroundImageCard
@@ -1265,6 +1319,30 @@ struct TuningPanelView: View {
                     message = "已关掉光斑与远山，只显示背景图"
                 }
                 .buttonStyle(GlassButtonStyle())
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .glassCard()
+    }
+
+    private var presetCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionTitle(text: "高品质预设（一键套用）")
+            ForEach(TuningStore.presets, id: \.name) { preset in
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(preset.name).font(.system(size: 14.5 * settings.fontScale, weight: .semibold))
+                        Text(preset.desc).font(.system(size: 12 * settings.fontScale))
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("套用") {
+                        tuning.applyPreset(preset.values)
+                        message = "已套用预设「\(preset.name)」"
+                    }
+                    .buttonStyle(GlassButtonStyle())
+                }
             }
         }
         .padding(16)
@@ -1437,10 +1515,23 @@ struct TuningPanelView: View {
                     .font(.system(size: 13 * settings.fontScale).monospacedDigit())
                     .foregroundStyle(.secondary)
             }
-            Slider(value: Binding(get: { tuning.d(param.key) },
-                                  set: { tuning.set(param.key, $0) }),
-                   in: param.range, step: param.step)
-                .tint(settings.accent)
+            Text(param.detail)
+                .font(.system(size: 11.5 * settings.fontScale))
+                .foregroundStyle(.secondary)
+            HStack(spacing: 10) {
+                Button { tuning.set(param.key, max(param.range.lowerBound, tuning.d(param.key) - param.step)) } label: {
+                    Image(systemName: "minus.circle").font(.system(size: 20))
+                }.buttonStyle(.plain)
+                Slider(value: Binding(get: { tuning.d(param.key) },
+                                      set: { tuning.set(param.key, $0) }),
+                       in: param.range, step: param.step)
+                    .tint(settings.accent)
+                    .frame(maxWidth: 190)
+                Button { tuning.set(param.key, min(param.range.upperBound, tuning.d(param.key) + param.step)) } label: {
+                    Image(systemName: "plus.circle").font(.system(size: 20))
+                }.buttonStyle(.plain)
+                Spacer()
+            }
         }
     }
 

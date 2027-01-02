@@ -202,6 +202,17 @@ struct SettingsView: View {
             sliderRow(title: "字体大小", valueText: "\(Int(settings.fontScale * 100))%",
                       value: $settings.fontScale, range: 0.85...1.3, step: 0.01)
             HStack {
+                Text("首页展示").font(.system(size: 14.5 * settings.fontScale))
+                Spacer()
+                GlassSegmented(
+                    options: HomeLayoutOption.allCases.map { (value: $0, label: $0.label) },
+                    selection: $settings.homeLayout
+                )
+            }
+            Text("横向列表：左侧海报，右侧年份、主演·地区、简介与选集备注")
+                .font(.system(size: 12 * settings.fontScale))
+                .foregroundStyle(.secondary)
+            HStack {
                 Text("海报列数").font(.system(size: 14.5 * settings.fontScale))
                 Spacer()
                 GlassSegmented(

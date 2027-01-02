@@ -114,6 +114,12 @@ enum LibrarySortOption: String, CaseIterable, Identifiable {
     var label: String { self == .recent ? "最近" : "名称" }
 }
 
+enum HomeLayoutOption: String, CaseIterable, Identifiable {
+    case grid, list
+    var id: String { rawValue }
+    var label: String { self == .grid ? "海报网格" : "横向列表" }
+}
+
 enum HomeSortOption: String, CaseIterable, Identifiable {
     case sourceOrder, nameAZ, yearDesc
     var id: String { rawValue }
@@ -194,6 +200,7 @@ final class SettingsStore: ObservableObject {
     @Published var showRemarks = true { didSet { persist(showRemarks, "showRemarks") } }
     @Published var showSubtitle = true { didSet { persist(showSubtitle, "showSubtitle") } }
     // 首页与搜索
+    @Published var homeLayout = HomeLayoutOption.grid { didSet { persist(homeLayout.rawValue, "homeLayout") } }
     @Published var homeSort = HomeSortOption.sourceOrder { didSet { persist(homeSort.rawValue, "homeSort") } }
     @Published var homeAggregateAll = true { didSet { persist(homeAggregateAll, "homeAggregateAll") } }
     @Published var showCategories = true { didSet { persist(showCategories, "showCategories") } }
@@ -252,6 +259,7 @@ final class SettingsStore: ObservableObject {
         posterRatio = choice("posterRatio", .ratio2_3)
         showRemarks = value("showRemarks", true)
         showSubtitle = value("showSubtitle", true)
+        homeLayout = choice("homeLayout", .grid)
         homeSort = choice("homeSort", .sourceOrder)
         homeAggregateAll = value("homeAggregateAll", true)
         showCategories = value("showCategories", true)

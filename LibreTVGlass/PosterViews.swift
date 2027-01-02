@@ -160,3 +160,59 @@ struct VideoGrid: View {
         }
     }
 }
+
+/// 首页横向列表行：左海报，右年份/演员·地区/简介/选集备注
+struct VideoListRow: View {
+    @EnvironmentObject private var settings: SettingsStore
+    var item: VideoItem
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            PosterImage(urlString: item.posterURL, cornerRadius: 10)
+                .frame(width: 108)
+            VStack(alignment: .leading, spacing: 5) {
+                Text(item.name)
+                    .font(.system(size: 18 * settings.fontScale, weight: .semibold))
+                    .lineLimit(2)
+                Text([item.year, item.area, item.typeName].filter { !$0.isEmpty }
+                        .joined(separator: " · "))
+                    .font(.system(size: 12.5 * settings.fontScale))
+                    .foregroundStyle(.secondary)
+                if !item.actor.isEmpty {
+                    Text("主演 \(item.actor)")
+                        .font(.system(size: 12.5 * settings.fontScale))
+                        .foregroundStyle(.secondary).lineLimit(1)
+                }
+                if !item.content.isEmpty {
+                    Text(item.content)
+                        .font(.system(size: 12.5 * settings.fontScale))
+                        .foregroundStyle(.secondary).lineLimit(3)
+                }
+                HStack(spacing: 8) {
+                    Spacer()
+                    if !item.remarks.isEmpty {
+                        Text(item.remarks)
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Color(red: 0.25, green: 0.45, blue: 0.25))
+                            .padding(.horizontal, 9).padding(.vertical, 4)
+                            .background(Capsule().fill(Color(red: 0.88, green: 0.94, blue: 0.82)))
+                    }
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(12)
+        .glassCard(interactive: false)
+    }
+}
+
+struct VideoList: View {
+    var items: [VideoItem]
+    var body: some View {
+        LazyVStack(spacing: 12) {
+            ForEach(items) { item in
+                NavigationLink(value: item) { VideoListRow(item: item) }
+                    .buttonStyle(.plain)
+            }
+        }
+    }
+}

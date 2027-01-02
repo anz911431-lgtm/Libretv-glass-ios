@@ -21,15 +21,10 @@ enum CMSError: LocalizedError {
 extension URLSession {
     /// 最多读取 limit 字节，超出部分丢弃并中断连接，避免异常源返回超大内容撑爆内存
     func prefixData(for request: URLRequest, limit: Int) async throws -> (Data, URLResponse) {
-        let (stream, response) = try await bytes(for: request)
-        defer { stream.task.cancel() }
-        var buffer: [UInt8] = []
-        buffer.reserveCapacity(min(max(Int(response.expectedContentLength), 0), limit))
-        for try await byte in stream {
-            buffer.append(byte)
-            if buffer.count >= limit { break }
-        }
-        return (Data(buffer), response)
+        // 整包读取：旧实现逐字节迭代 AsyncBytes，大 JSON 每字节一次挂起，
+        // 首页要转圈很久才出数据。超限截断，解析层按失败处理。
+        let (data, response) = try await data(for: request)
+        return (data.count > limit ? data.prefix(limit) : data, response)
     }
 }
 
