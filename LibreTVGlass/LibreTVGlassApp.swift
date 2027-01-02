@@ -167,9 +167,17 @@ struct ContentView: View {
         let lineWidths: [CGFloat] = [1.0, 1.15, 1.3, 1.5, 1.7, 1.9, 2.1, 2.3, 2.6]
         let lineWidth = (lineWidths.indices.contains(weight) ? lineWidths[weight] : 1.5)
             * max(size, 8) / 20
-        // 历史用系统空心符号（自绘弧线箭头在小尺寸下糊成一团）
-        if tab == .history,
-           let symbol = UIImage(systemName: "clock.arrow.circlepath",
+        // 除首页（门需空心，系统 house 门实心）外全部用系统空心符号：
+        // person 本身就是空心头+肩，不用 person.crop.circle 的实心版
+        let systemSymbol: String? = switch tab {
+        case .home: nil
+        case .search: "magnifyingglass"
+        case .favorites: "heart"
+        case .history: "clock.arrow.circlepath"
+        case .mine: "person"
+        }
+        if let systemSymbol,
+           let symbol = UIImage(systemName: systemSymbol,
                                 withConfiguration: UIImage.SymbolConfiguration(
                                     pointSize: max(size, 8), weight: .regular)) {
             let image = symbol.withRenderingMode(.alwaysTemplate)

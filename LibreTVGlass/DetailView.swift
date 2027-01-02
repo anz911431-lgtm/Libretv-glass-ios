@@ -155,7 +155,7 @@ struct DetailView: View {
             switch phase {
             case .success(let image):
                 image.resizable()
-                    .clipped()
+                    .scaledToFill()
             case .failure:
                 headerPlaceholder
             case .empty:
@@ -170,10 +170,11 @@ struct DetailView: View {
         .mask(
             LinearGradient(
                 stops: [.init(color: .black, location: 0),
-                        .init(color: .black, location: 0.82),
+                        .init(color: .black, location: 0.68),
                         .init(color: .black.opacity(0), location: 1)],
                 startPoint: .top, endPoint: .bottom)
         )
+        .clipped()
     }
 
     private var headerPlaceholder: some View {
