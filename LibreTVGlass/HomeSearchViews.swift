@@ -144,9 +144,9 @@ struct HomeView: View {
         // 隐藏时标题、说明按钮、毛玻璃层一起彻底消失
         .safeAreaInset(edge: .top) {
             homeTopBar
-                .frame(height: 52)
+                .frame(height: 44)
                 .opacity(navBarHidden ? 0 : 1)
-                .offset(y: navBarHidden ? -52 : 0)
+                .offset(y: navBarHidden ? -44 : 0)
                 .allowsHitTesting(!navBarHidden)
         }
         .navigationTitle("")
@@ -186,7 +186,10 @@ struct HomeView: View {
                             }
                         } label: {
                             Image(systemName: "book")
+                                .font(.system(size: 21))
                                 .foregroundStyle(tuning.c("guideButtonColor", fallback: tuning.c("accentColor", fallback: settings.accent)))
+                                .frame(width: 44, height: 44)
+                                .background(Circle().fill(.ultraThinMaterial))
                         }
                         .accessibilityLabel("使用说明")
             }
