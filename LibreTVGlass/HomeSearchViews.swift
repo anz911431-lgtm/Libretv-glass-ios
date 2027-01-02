@@ -55,8 +55,6 @@ struct HomeView: View {
     @State private var generation = 0
     @State private var navBarHidden = false   // 上翻时系统导航栏自动隐藏
     @State private var navToggleLockedUntil = Date.distantPast   // 显隐翻转后的冷却截止时间，防临界点反馈环
-    @State private var pendingNavHidden: Bool? = nil   // 冷却期内被暂缓的显隐目标
-    @State private var navPendingTask: Task<Void, Never>? = nil
     @StateObject private var scrollTracker = HomeScrollTracker()   // 方向累计（非 @Published，不逐帧重绘）
     @State private var showBackToTop = false   // 离开顶部后显示回滚初始界面按钮
     @State private var guideTopic: String? = nil
@@ -134,8 +132,10 @@ struct HomeView: View {
         }
         .navigationTitle("LibreTV Glass")
         .navigationBarTitleDisplayMode(.inline)
-        // 顶部背景透明，透出自然渐变与页面融合，不再有白色空白带
-        .toolbarBackground(.hidden, for: .navigationBar)
+        // 首页顶部改回原来的毛玻璃效果（不跟主题色融合）；
+        // 仅首页如此，详情页头图仍透明融合
+        .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
         .toolbar(navBarHidden ? .hidden : .visible, for: .navigationBar)
         // 显隐动画只在状态翻转时由 applyNavBarHidden 的 withAnimation 驱动
         .toolbar {
@@ -179,7 +179,7 @@ struct HomeView: View {
     /// 临界点慢速反复滑动不会反复翻转；翻转后的冷却见下方。
     private func handleHomeScroll(_ scrolled: Double) {
         let tracker = scrollTracker
-        let delta = scrolled - tracker.lastOffset
+        let rawDelta = scrolled - tracker.lastOffset
         tracker.lastOffset = scrolled
 
         let shouldShowBackToTop = scrolled > 600
@@ -187,61 +187,53 @@ struct HomeView: View {
             showBackToTop = shouldShowBackToTop
         }
 
+        // 顶部区域内不隐藏，滚回立即显示
         if scrolled <= tuning.d("navShowThreshold") {
             tracker.accumulated = 0
-            requestNavBarHidden(false)
+            if navBarHidden { applyNavBarHidden(false) }
             return
         }
-        guard delta != 0 else { return }
+        // 翻转锁定期间完全忽略累计：导航栏显隐改变 contentInsets/安全区，
+        // offset 随之跳变（约一个导航栏高度），若把跳变当滚动计入方向累计，
+        // 会立刻反向触发显隐、再跳变、再触发，形成反复显隐的反馈环
+        // （上一版冷却只有 0.15 秒且冷却后补执行暂缓请求，正是反复的来源）。
+        if Date() < navToggleLockedUntil {
+            tracker.accumulated = 0
+            return
+        }
+        guard rawDelta != 0 else { return }
+        // 单帧位移封顶：inset 跳变是瞬间大位移，正常滚动单帧远小于此，
+        // 封顶后跳变最多计入 20pt，不足以单独触发任一方向翻转
+        let delta = min(max(rawDelta, -20), 20)
         if (delta > 0) != (tracker.accumulated > 0) {
             tracker.accumulated = 0   // 方向反转，清零重新累计
         }
         tracker.accumulated += delta
-        let hideDistance = max(tuning.d("navHideThreshold"), 20)
-        if tracker.accumulated > hideDistance {
+        // 双向阈值都须大于 inset 跳变量级（约 44–50pt），否则跳变本身
+        // 就能凑满反向阈值；显示阈值不再取隐藏的一半
+        let hideDistance = max(tuning.d("navHideThreshold"), 56)
+        let showDistance = max(tuning.d("navHideThreshold") * 0.85, 56)
+        if !navBarHidden, tracker.accumulated > hideDistance,
+           scrolled > hideDistance + 40 {
             tracker.accumulated = 0
-            requestNavBarHidden(true)
-        } else if tracker.accumulated < -max(hideDistance * 0.5, 24) {
+            applyNavBarHidden(true)
+        } else if navBarHidden, tracker.accumulated < -showDistance {
             tracker.accumulated = 0
-            requestNavBarHidden(false)
+            applyNavBarHidden(false)
         }
     }
 
-    /// 显隐翻转入口。导航栏显隐会改变 contentInsets/安全区，偏移量随之
-    /// 跳变，临界点慢速反复滑动时容易形成显隐反复翻转的反馈环：
-    /// 抖动、甚至卡死。故翻转后按 navCooldown 冷却，冷却期内反向请求先暂缓、
-    /// 冷却结束再按最新目标补执行（期间滑回则取消），不丢最终状态。
-    private func requestNavBarHidden(_ hidden: Bool) {
-        guard hidden != navBarHidden else {
-            pendingNavHidden = nil
-            navPendingTask?.cancel()
-            navPendingTask = nil
-            return
-        }
-        let now = Date()
-        guard now < navToggleLockedUntil else {
-            applyNavBarHidden(hidden)
-            return
-        }
-        pendingNavHidden = hidden
-        navPendingTask?.cancel()
-        let wait = navToggleLockedUntil.timeIntervalSince(now)
-        navPendingTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
-            guard !Task.isCancelled, pendingNavHidden == hidden,
-                  hidden != navBarHidden else { return }
-            applyNavBarHidden(hidden)
-        }
-    }
-
-    /// 只在状态翻转这一刻用 navAnimDuration 时长 easeInOut 驱动显隐，过程平滑不跳变；
-    /// 不对滚动偏移逐帧加动画，不与滚动手势冲突。
+    /// 只在状态翻转这一刻用 navAnimDuration 时长 easeInOut 驱动显隐；
+    /// 翻转后锁定 max(navCooldown, 动画时长+0.25) 秒，锁定期间滚动
+    /// 不计入方向累计（见 handleHomeScroll），动画与 inset 跳变全部
+    /// 落定后才重新累计，且反向翻转须重新凑满完整阈值，不反复。
     private func applyNavBarHidden(_ hidden: Bool) {
-        pendingNavHidden = nil
-        navPendingTask?.cancel()
-        navPendingTask = nil
-        navToggleLockedUntil = Date().addingTimeInterval(tuning.d("navCooldown"))
-        withAnimation(.easeInOut(duration: tuning.d("navAnimDuration"))) {
+        guard hidden != navBarHidden else { return }
+        let anim = tuning.d("navAnimDuration")
+        navToggleLockedUntil = Date().addingTimeInterval(
+            max(tuning.d("navCooldown"), anim + 0.25))
+        scrollTracker.accumulated = 0
+        withAnimation(.easeInOut(duration: anim)) {
             navBarHidden = hidden
         }
     }

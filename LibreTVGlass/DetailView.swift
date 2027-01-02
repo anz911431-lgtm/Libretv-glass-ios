@@ -73,16 +73,12 @@ struct DetailView: View {
     private var headerSection: some View {
         VStack(alignment: .leading, spacing: tuning.v("detailHeaderSpacing")) {
             if tuning.b("showDetailPoster") {
-                // 海报大图氛围头图：铺满顶部，向下渐隐融入自然背景
+                // 头图：海报模糊放大作氛围背景 + 前景海报原始比例
+                // 完整显示（竖版海报全宽铺满会被裁切放大、人脸占满
+                // 且低清拉伸，很不协调）；背景向下渐隐融入自然背景
                 headerPoster
                     .frame(maxWidth: .infinity)
                     .frame(height: tuning.v("detailPosterWidth") * 2.6)
-                    .clipped()
-                    .mask(
-                        LinearGradient(
-                            colors: [.black, .black, .black.opacity(0)],
-                            startPoint: .top, endPoint: .bottom)
-                    )
                     .offset(x: tuning.v("detailPosterOffsetX"), y: tuning.v("detailPosterOffsetY"))
             } else {
                 Color.clear.frame(height: 60)
@@ -149,19 +145,48 @@ struct DetailView: View {
         }
     }
 
-    /// 头图海报：全宽铺满裁剪（不用 2:3 比例锁定的 PosterImage）
+    /// 头图海报：同一张图两层——底层铺满+强模糊作氛围（裁切
+    /// 不可辨，不拉伸感），前景按原始比例完整显示不裁切不变形，
+    /// 圆角+阴影居中；底层向下渐隐融入自然背景
     private var headerPoster: some View {
         AsyncImage(url: URL(string: item.posterURL)) { phase in
             switch phase {
             case .success(let image):
-                image.resizable().scaledToFill()
+                ZStack {
+                    image.resizable().scaledToFill()
+                        .blur(radius: 30)
+                        .saturation(1.15)
+                        .clipped()
+                        .mask(
+                            LinearGradient(
+                                colors: [.black, .black, .black.opacity(0)],
+                                startPoint: .top, endPoint: .bottom)
+                        )
+                    image.resizable().scaledToFit()
+                        .frame(height: tuning.v("detailPosterWidth") * 2.05)
+                        .clipShape(RoundedRectangle(
+                            cornerRadius: settings.radius * tuning.v("detailPosterRadiusFactor"),
+                            style: .continuous))
+                        .shadow(color: .black.opacity(0.22), radius: 16, y: 8)
+                        .padding(.top, 44)
+                }
             case .failure:
                 headerPlaceholder
+                    .mask(
+                        LinearGradient(
+                            colors: [.black, .black, .black.opacity(0)],
+                            startPoint: .top, endPoint: .bottom)
+                    )
             case .empty:
                 ZStack {
                     tuning.c("posterLoadingBgColor", fallback: tuning.c("primaryTextColor", fallback: .primary).opacity(0.06))
                     ProgressView()
                 }
+                .mask(
+                    LinearGradient(
+                        colors: [.black, .black, .black.opacity(0)],
+                        startPoint: .top, endPoint: .bottom)
+                )
             @unknown default:
                 headerPlaceholder
             }

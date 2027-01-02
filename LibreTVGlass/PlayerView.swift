@@ -56,6 +56,15 @@ final class PlayerHostView: UIView {
     var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
 }
 
+/// 小窗占位框锚点（播放器表面贴合/全屏旋转动画用）
+private struct PlayerSlotKey: PreferenceKey {
+    static var defaultValue: Anchor<CGRect>? = nil
+    static func reduce(value: inout Anchor<CGRect>?,
+                       nextValue: () -> Anchor<CGRect>?) {
+        value = nextValue() ?? value
+    }
+}
+
 struct PlayerView: View {
     @EnvironmentObject private var store: AppStore
     @EnvironmentObject private var settings: SettingsStore
@@ -98,7 +107,7 @@ struct PlayerView: View {
     @State private var stallTask: Task<Void, Never>? = nil
     @State private var userPaused = false
     @State private var originalBrightness: CGFloat? = nil
-    @State private var portraitLockedFullscreen = false
+    @State private var fullscreenAnimating = false
 
     private let rates: [Double] = [0.75, 1.0, 1.25, 1.5, 2.0, 3.0]
 
@@ -111,66 +120,37 @@ struct PlayerView: View {
                     if player == nil, loadError != nil {
                         diagnosisPanel
                     } else {
-                        videoArea(windowSize: windowGeo.size)
+                        // 小窗占位：只量位置，播放器表面本体在覆盖层，
+                        // 全屏时同一表面旋转放大，不重建、不中断播放
+                        Color.clear
+                            .aspectRatio(containerRatio(windowSize: windowGeo.size),
+                                         contentMode: .fit)
+                            .frame(maxWidth: .infinity)
+                            .anchorPreference(key: PlayerSlotKey.self,
+                                              value: .bounds) { $0 }
                     }
                     controls
                         .offset(y: tuning.v("playerPageContentOffsetY"))
                     episodeList
                         .offset(y: tuning.v("playerPageContentOffsetY"))
                 }
+                .opacity(isFullscreen ? 0 : 1)
+                .allowsHitTesting(!isFullscreen)
             }
-        }
-        .fullScreenCover(isPresented: $isFullscreen) {
-            GeometryReader { geo in
-                ZStack {
-                    tuning.c("playerBackgroundColor", fallback: Color.black).ignoresSafeArea()
-                    if let player {
-                        if portraitLockedFullscreen {
-                            // 竖屏锁定：影片居中、上下黑边（主流播放器 letterbox 效果）
-                            VStack(spacing: 0) {
-                                Spacer(minLength: 0)
-                                ZStack {
-                                    videoSurface(player)
-                                    if isBuffering {
-                                        ProgressView().tint(tuning.c("playerTextColor", fallback: Color.white)).scaleEffect(1.4)
-                                            .allowsHitTesting(false)
-                                    }
-                                    playerOverlay(player, fullscreen: true)
-                                    if longPressing { boostBadge }
-                                }
-                                .aspectRatio(containerRatio(windowSize: geo.size),
-                                             contentMode: .fit)
-                                .frame(width: geo.size.width)
-                                .clipped()
-                                Spacer(minLength: 0)
-                            }
-                        } else {
-                            videoSurface(player)
-                                .ignoresSafeArea()
-                            if isBuffering {
-                                ProgressView().tint(tuning.c("playerTextColor", fallback: Color.white)).scaleEffect(1.4)
-                                    .offset(y: -60)
-                                    .allowsHitTesting(false)
-                            }
-                            playerOverlay(player, fullscreen: true)
-                            if longPressing { boostBadge }
-                        }
-                    } else {
-                        Button("退出全屏") { toggleFullscreen() }
-                            .foregroundStyle(tuning.c("playerTextColor", fallback: Color.white))
-                    }
+            .overlayPreferenceValue(PlayerSlotKey.self) { anchor in
+                if let anchor, !(player == nil && loadError != nil) {
+                    playerSurfaceLayer(slot: windowGeo[anchor],
+                                       windowSize: windowGeo.size,
+                                       safeTop: windowGeo.safeAreaInsets.top)
                 }
             }
-            // 系统原生全屏切换：fullScreenCover + 系统方向请求，
-            // 不再叠加自绘旋转过渡（主流影视 App 的默认效果）
-            .statusBarHidden(true)
-            .onAppear { detectPortraitLock() }
         }
+        .statusBarHidden(isFullscreen)
         .onChange(of: loadError) { _, error in
             if error != nil, isFullscreen {
-                isFullscreen = false
-                portraitLockedFullscreen = false
-                setLandscape(false)
+                withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) {
+                    isFullscreen = false
+                }
             }
         }
         .onAppear {
@@ -191,11 +171,39 @@ struct PlayerView: View {
         }
     }
 
+    /// 播放器表面层：小窗时贴合占位框；全屏时同一视图的帧、位置、
+    /// 旋转角在一次弹簧动画（约 0.42 秒）里一起插值到横屏全屏框，
+    /// 形成小窗自然转到横屏的平滑过程，不再是 fullScreenCover +
+    /// 系统方向请求的闪切。界面保持竖屏、内容旋转 90°，用户转
+    /// 手机即横屏观看，竖屏锁定也不受影响；影片在横屏框内按
+    /// 填充模式 letterbox。退出时反向动画回小窗位置。
+    private func playerSurfaceLayer(slot: CGRect, windowSize: CGSize,
+                                    safeTop: CGFloat) -> some View {
+        let screen = UIScreen.main.bounds.size
+        let width = isFullscreen ? screen.height : slot.width
+        let height = isFullscreen ? screen.width : slot.height
+        let center = isFullscreen
+            ? CGPoint(x: screen.width / 2, y: screen.height / 2 - safeTop)
+            : CGPoint(x: slot.midX, y: slot.midY)
+        return ZStack {
+            if isFullscreen {
+                tuning.c("playerBackgroundColor", fallback: Color.black)
+                    .frame(width: screen.width, height: screen.height)
+                    .position(center)
+                    .allowsHitTesting(false)
+            }
+            videoArea(windowSize: windowSize)
+                .frame(width: width, height: height)
+                .clipped()
+                .rotationEffect(.degrees(isFullscreen ? 90 : 0))
+                .position(center)
+        }
+    }
+
     // MARK: 视频区（比例模式）
 
     private func videoArea(windowSize: CGSize) -> some View {
-        let ratio = containerRatio(windowSize: windowSize)
-        return ZStack {
+        ZStack {
             tuning.c("playerBackgroundColor", fallback: Color.black)
             if let player {
                 videoSurface(player)
@@ -212,7 +220,7 @@ struct PlayerView: View {
                         .fill(tuning.c("playerBadgeBgColor", fallback: Color.black.opacity(0.55))))
                     .allowsHitTesting(false)
                 }
-                if settings.showQualityBadge {
+                if settings.showQualityBadge, !isFullscreen {
                     VStack {
                         HStack {
                             Text(qualityBadgeText)
@@ -227,7 +235,7 @@ struct PlayerView: View {
                         Spacer()
                     }
                 }
-                playerOverlay(player, fullscreen: false)
+                playerOverlay(player, fullscreen: isFullscreen)
                 if longPressing { boostBadge }
             } else if let loadError {
                 VStack(spacing: 12) {
@@ -252,9 +260,6 @@ struct PlayerView: View {
                     .padding(.vertical, 60)
             }
         }
-        .aspectRatio(ratio, contentMode: .fit)
-        .frame(maxWidth: .infinity)
-        .clipped()
     }
 
     /// 画面图层；明暗/对比/饱和用 SwiftUI 滤镜作用于图层宿主视图
@@ -306,37 +311,15 @@ struct PlayerView: View {
     }
 
     private func toggleFullscreen() {
-        if isFullscreen {
-            // 系统原生退出：先请求回竖屏，再关闭全屏覆盖
-            setLandscape(false)
-            isFullscreen = false
-            portraitLockedFullscreen = false
-        } else {
-            isFullscreen = true
-            setLandscape(true)
+        guard !fullscreenAnimating else { return }
+        fullscreenAnimating = true
+        withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) {
+            isFullscreen.toggle()
         }
-    }
-
-    /// iOS 无公开 API 读取「屏幕自动锁定」开关，只能推断：
-    /// 请求横屏后界面仍是竖屏，即改用中间影片 + 上下黑边的 letterbox 全屏。
-    private func detectPortraitLock() {
         Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 650_000_000)
-            guard isFullscreen else { return }
-            let scene = UIApplication.shared.connectedScenes
-                .first(where: { $0.activationState == .foregroundActive }) as? UIWindowScene
-            withAnimation(.spring(response: 0.45, dampingFraction: 0.88)) {
-                portraitLockedFullscreen = scene?.interfaceOrientation.isPortrait ?? true
-            }
+            try? await Task.sleep(nanoseconds: 480_000_000)
+            fullscreenAnimating = false
         }
-    }
-
-    private func setLandscape(_ landscape: Bool) {
-        guard let scene = UIApplication.shared.connectedScenes
-            .first(where: { $0.activationState == .foregroundActive }) as? UIWindowScene
-        else { return }
-        scene.requestGeometryUpdate(
-            .iOS(interfaceOrientations: landscape ? .landscape : .portrait))
     }
 
     private func containerRatio(windowSize: CGSize) -> CGFloat {

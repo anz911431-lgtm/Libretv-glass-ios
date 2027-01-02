@@ -126,16 +126,16 @@ struct ContentView: View {
         .tint(tuning.c("tabSelectedColor", fallback: tuning.c("accentColor", fallback: settings.accent)))
     }
 
-    /// 底栏图标统一空心描边：预渲染为模板 UIImage 再交给 tabItem，
-    /// 系统标签栏无法把它换成 fill 变体（symbolVariant(.none) 压不住
-    /// 标签栏环境强制的填充变体），选中/未选中只靠 tint 颜色区分
+    /// 底栏图标统一空心描边：自绘描边模板 UIImage 交给 tabItem，
+    /// 无填充变体可被系统换上，启动首帧即全空心；
+    /// 选中/未选中只靠 tint 颜色区分
     private func tabLabel(_ tab: AppTab) -> some View {
         Label {
             if tuning.b("showTabLabels") {
                 Text(tab.title)
             }
         } icon: {
-            Image(uiImage: Self.tabIconImage(tab.icon, size: tuning.v("tabIconSize"),
+            Image(uiImage: Self.tabIconImage(tab, size: tuning.v("tabIconSize"),
                                              weight: tuning.choice("tabIconWeight")))
         }
         .onAppear { applyTabUnselectedColor() }
@@ -156,16 +156,95 @@ struct ContentView: View {
 
     private static var tabIconCache: [String: UIImage] = [:]
 
-    private static func tabIconImage(_ name: String, size: CGFloat, weight: Int) -> UIImage {
-        let cacheKey = "\(name)-\(Int(size * 2))-\(weight)"
+    /// 五个底栏图标全部自绘描边模板图：SF Symbol 的 house 门、
+    /// person.crop.circle 头与身子本身就是实心填充，换任何变体
+    /// 都不空心；且系统标签栏在启动首帧/选中态可能套用填充变体，
+    /// 出现「刚打开不是空心、点一下才变空心」。自绘描边图没有
+    /// 填充变体可换，启动即全空心，选中只靠 tint 颜色区分。
+    private static func tabIconImage(_ tab: AppTab, size: CGFloat, weight: Int) -> UIImage {
+        let cacheKey = "\(tab.rawValue)-\(Int(size * 2))-\(weight)"
         if let cached = tabIconCache[cacheKey] { return cached }
-        let weights: [UIImage.SymbolWeight] = [.ultraLight, .thin, .light, .regular,
-                                               .medium, .semibold, .bold, .heavy, .black]
-        let config = UIImage.SymbolConfiguration(
-            pointSize: size,
-            weight: weights.indices.contains(weight) ? weights[weight] : .regular)
-        let image = UIImage(systemName: name, withConfiguration: config)?
-            .withRenderingMode(.alwaysTemplate) ?? UIImage()
+        let lineWidths: [CGFloat] = [1.0, 1.15, 1.3, 1.5, 1.7, 1.9, 2.1, 2.3, 2.6]
+        let lineWidth = (lineWidths.indices.contains(weight) ? lineWidths[weight] : 1.5)
+            * max(size, 8) / 20
+        let canvas = max(size, 8) * 1.3
+        let format = UIGraphicsImageRendererFormat()
+        format.opaque = false
+        let renderer = UIGraphicsImageRenderer(
+            size: CGSize(width: canvas, height: canvas), format: format)
+        let image = renderer.image { _ in
+            UIColor.black.setStroke()
+            let path = UIBezierPath()
+            path.lineWidth = lineWidth
+            path.lineCapStyle = .round
+            path.lineJoinStyle = .round
+            // 单位坐标（0...1）映射到画布，留描边边距
+            let inset = canvas * 0.08
+            let unit = canvas - inset * 2
+            func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+                CGPoint(x: inset + x * unit, y: inset + y * unit)
+            }
+            func circle(_ cx: CGFloat, _ cy: CGFloat, _ r: CGFloat) {
+                path.append(UIBezierPath(
+                    arcCenter: pt(cx, cy), radius: r * unit,
+                    startAngle: 0, endAngle: .pi * 2, clockwise: true))
+            }
+            switch tab {
+            case .home:
+                // 房顶 + 墙体轮廓
+                path.move(to: pt(0.08, 0.46))
+                path.addLine(to: pt(0.50, 0.10))
+                path.addLine(to: pt(0.92, 0.46))
+                path.move(to: pt(0.20, 0.36))
+                path.addLine(to: pt(0.20, 0.90))
+                path.addLine(to: pt(0.80, 0.90))
+                path.addLine(to: pt(0.80, 0.36))
+                // 门：空心轮廓（圆拱顶），无填充
+                path.move(to: pt(0.40, 0.90))
+                path.addLine(to: pt(0.40, 0.62))
+                path.addArc(withCenter: pt(0.50, 0.62), radius: 0.10 * unit,
+                            startAngle: .pi, endAngle: 0, clockwise: true)
+                path.addLine(to: pt(0.60, 0.90))
+            case .search:
+                circle(0.42, 0.42, 0.30)
+                path.move(to: pt(0.64, 0.64))
+                path.addLine(to: pt(0.90, 0.90))
+            case .favorites:
+                path.move(to: pt(0.50, 0.88))
+                path.addCurve(to: pt(0.10, 0.42),
+                              controlPoint1: pt(0.28, 0.68),
+                              controlPoint2: pt(0.08, 0.55))
+                path.addCurve(to: pt(0.50, 0.30),
+                              controlPoint1: pt(0.10, 0.16),
+                              controlPoint2: pt(0.38, 0.10))
+                path.addCurve(to: pt(0.90, 0.42),
+                              controlPoint1: pt(0.62, 0.10),
+                              controlPoint2: pt(0.90, 0.16))
+                path.addCurve(to: pt(0.50, 0.88),
+                              controlPoint1: pt(0.92, 0.55),
+                              controlPoint2: pt(0.72, 0.68))
+            case .history:
+                // 带缺口的圆 + 箭头 + 时钟指针
+                path.addArc(withCenter: pt(0.50, 0.52), radius: 0.38 * unit,
+                            startAngle: -.pi * 0.15, endAngle: .pi * 1.35,
+                            clockwise: true)
+                path.move(to: pt(0.86, 0.12))
+                path.addLine(to: pt(0.86, 0.34))
+                path.addLine(to: pt(0.64, 0.32))
+                path.move(to: pt(0.50, 0.52))
+                path.addLine(to: pt(0.50, 0.34))
+                path.move(to: pt(0.50, 0.52))
+                path.addLine(to: pt(0.64, 0.60))
+            case .mine:
+                // 外圈 + 空心头（圆圈）+ 空心身子（肩弧线），均无填充
+                circle(0.50, 0.50, 0.46)
+                circle(0.50, 0.38, 0.16)
+                path.addArc(withCenter: pt(0.50, 0.92), radius: 0.30 * unit,
+                            startAngle: .pi * 1.18, endAngle: .pi * 1.82,
+                            clockwise: true)
+            }
+            path.stroke()
+        }.withRenderingMode(.alwaysTemplate)
         tabIconCache[cacheKey] = image
         return image
     }
