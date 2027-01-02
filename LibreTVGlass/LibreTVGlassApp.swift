@@ -167,6 +167,15 @@ struct ContentView: View {
         let lineWidths: [CGFloat] = [1.0, 1.15, 1.3, 1.5, 1.7, 1.9, 2.1, 2.3, 2.6]
         let lineWidth = (lineWidths.indices.contains(weight) ? lineWidths[weight] : 1.5)
             * max(size, 8) / 20
+        // 历史用系统空心符号（自绘弧线箭头在小尺寸下糊成一团）
+        if tab == .history,
+           let symbol = UIImage(systemName: "clock.arrow.circlepath",
+                                withConfiguration: UIImage.SymbolConfiguration(
+                                    pointSize: max(size, 8), weight: .regular)) {
+            let image = symbol.withRenderingMode(.alwaysTemplate)
+            tabIconCache[cacheKey] = image
+            return image
+        }
         let canvas = max(size, 8) * 1.3
         let format = UIGraphicsImageRendererFormat()
         format.opaque = false
@@ -238,6 +247,7 @@ struct ContentView: View {
                 // 外圈 + 空心头（圆圈）+ 空心身子（肩弧线），均无填充
                 circle(0.50, 0.50, 0.44)
                 circle(0.50, 0.36, 0.14)
+                path.move(to: pt(0.20, 0.82))
                 path.addArc(withCenter: pt(0.50, 0.82), radius: 0.30 * unit,
                             startAngle: .pi, endAngle: 0,
                             clockwise: true)

@@ -74,13 +74,13 @@ struct DetailView: View {
         VStack(alignment: .leading, spacing: tuning.v("detailHeaderSpacing")) {
             if tuning.b("showDetailPoster") {
                 // 头图：单张海报铺满头图区适度拉伸填充，整张海报
-                // 完整可见、不裁切；高度 detailPosterWidth×2.55
-                // （默认 118×2.55≈301pt，屏宽 393–440 时宽高比约
-                // 1.31–1.47，介于 4:3 与 3:2 之间，拉伸适度协调），
+                // 完整可见、不裁切；高度 detailPosterWidth×3.4
+                // （默认 118×3.4≈401pt，屏宽 393–440 时宽高比约
+                // 0.98–1.10，接近正方形，竖版海报横向拉伸克制），
                 // 向下渐隐融入自然背景
                 headerPoster
                     .frame(maxWidth: .infinity)
-                    .frame(height: tuning.v("detailPosterWidth") * 2.55)
+                    .frame(height: tuning.v("detailPosterWidth") * 3.4)
                     .offset(x: tuning.v("detailPosterOffsetX"), y: tuning.v("detailPosterOffsetY"))
             } else {
                 Color.clear.frame(height: 60)
