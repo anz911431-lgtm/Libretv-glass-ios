@@ -213,9 +213,10 @@ extension View {
     }
 
     /// 全 App 统一的毛玻璃导航栏（小标题）
+    /// 非首页界面：导航栏透明，顶部与自然主题背景融合。
+    /// 首页单独保留原毛玻璃效果（HomeView 内显式设置）。
     func glassNavigationBar() -> some View {
-        toolbarBackground(.ultraThinMaterial, for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
+        toolbarBackground(.hidden, for: .navigationBar)
             .navigationBarTitleDisplayMode(.inline)
     }
 
