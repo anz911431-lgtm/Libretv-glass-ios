@@ -73,12 +73,14 @@ struct DetailView: View {
     private var headerSection: some View {
         VStack(alignment: .leading, spacing: tuning.v("detailHeaderSpacing")) {
             if tuning.b("showDetailPoster") {
-                // 头图：海报模糊放大作氛围背景 + 前景海报原始比例
-                // 完整显示（竖版海报全宽铺满会被裁切放大、人脸占满
-                // 且低清拉伸，很不协调）；背景向下渐隐融入自然背景
+                // 头图：单张海报铺满头图区适度拉伸填充，整张海报
+                // 完整可见、不裁切；高度 detailPosterWidth×2.55
+                // （默认 118×2.55≈301pt，屏宽 393–440 时宽高比约
+                // 1.31–1.47，介于 4:3 与 3:2 之间，拉伸适度协调），
+                // 向下渐隐融入自然背景
                 headerPoster
                     .frame(maxWidth: .infinity)
-                    .frame(height: tuning.v("detailPosterWidth") * 2.6)
+                    .frame(height: tuning.v("detailPosterWidth") * 2.55)
                     .offset(x: tuning.v("detailPosterOffsetX"), y: tuning.v("detailPosterOffsetY"))
             } else {
                 Color.clear.frame(height: 60)
@@ -145,52 +147,33 @@ struct DetailView: View {
         }
     }
 
-    /// 头图海报：同一张图两层——底层铺满+强模糊作氛围（裁切
-    /// 不可辨，不拉伸感），前景按原始比例完整显示不裁切不变形，
-    /// 圆角+阴影居中；底层向下渐隐融入自然背景
+    /// 头图海报：单张海报拉伸填充整个头图区（resizable 不加
+    /// aspectRatio 即按帧拉伸），整张完整可见、不裁任何部分；
+    /// 仅底部约 18% 渐隐融入自然背景
     private var headerPoster: some View {
         AsyncImage(url: URL(string: item.posterURL)) { phase in
             switch phase {
             case .success(let image):
-                ZStack {
-                    image.resizable().scaledToFill()
-                        .blur(radius: 30)
-                        .saturation(1.15)
-                        .clipped()
-                        .mask(
-                            LinearGradient(
-                                colors: [.black, .black, .black.opacity(0)],
-                                startPoint: .top, endPoint: .bottom)
-                        )
-                    image.resizable().scaledToFit()
-                        .frame(height: tuning.v("detailPosterWidth") * 2.05)
-                        .clipShape(RoundedRectangle(
-                            cornerRadius: settings.radius * tuning.v("detailPosterRadiusFactor"),
-                            style: .continuous))
-                        .shadow(color: .black.opacity(0.22), radius: 16, y: 8)
-                        .padding(.top, 44)
-                }
+                image.resizable()
+                    .clipped()
             case .failure:
                 headerPlaceholder
-                    .mask(
-                        LinearGradient(
-                            colors: [.black, .black, .black.opacity(0)],
-                            startPoint: .top, endPoint: .bottom)
-                    )
             case .empty:
                 ZStack {
                     tuning.c("posterLoadingBgColor", fallback: tuning.c("primaryTextColor", fallback: .primary).opacity(0.06))
                     ProgressView()
                 }
-                .mask(
-                    LinearGradient(
-                        colors: [.black, .black, .black.opacity(0)],
-                        startPoint: .top, endPoint: .bottom)
-                )
             @unknown default:
                 headerPlaceholder
             }
         }
+        .mask(
+            LinearGradient(
+                stops: [.init(color: .black, location: 0),
+                        .init(color: .black, location: 0.82),
+                        .init(color: .black.opacity(0), location: 1)],
+                startPoint: .top, endPoint: .bottom)
+        )
     }
 
     private var headerPlaceholder: some View {

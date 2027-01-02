@@ -66,7 +66,6 @@ struct HomeView: View {
             ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: tuning.horizontalAlignment("homeContentAlignment"), spacing: tuning.v("homeSpacing")) {
-                    Color.clear.frame(height: 1).id("homeTopAnchor")
                     if store.enabledSources.isEmpty {
                         EmptyStateView(
                             icon: "antenna.radiowaves.left.and.right",
@@ -97,6 +96,7 @@ struct HomeView: View {
                         }
                     }
                 }
+                .id("homeTopAnchor")
                 .padding(CGFloat(settings.pagePadding))
                 .padding(.bottom, tuning.v("homeBottomPadding"))
                 .offset(x: tuning.v("homeContentOffsetX"), y: tuning.v("homeContentOffsetY"))
