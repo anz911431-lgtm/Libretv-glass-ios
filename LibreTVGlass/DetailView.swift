@@ -9,6 +9,7 @@ struct DetailView: View {
     @State private var selectedLineIndex = 0
     @State private var loadingDetail = false
     @State private var playContext: PlayContext? = nil
+    @State private var episodesReversed = false
 
     private var selectedLine: PlayLine? {
         item.lines.indices.contains(selectedLineIndex) ? item.lines[selectedLineIndex] : item.lines.first
@@ -282,12 +283,23 @@ struct DetailView: View {
                         .font(.system(size: tuning.v("detailSubMetaSize") * settings.fontScale))
                         .foregroundStyle(tuning.c("secondaryTextColor", fallback: .secondary))
                 }
+                if let line = selectedLine, line.episodes.count > 1 {
+                    Button(episodesReversed ? "倒序 ↓" : "正序 ↑") {
+                        episodesReversed.toggle()
+                    }
+                    .font(.system(size: tuning.v("detailSubMetaSize") * settings.fontScale))
+                    .foregroundStyle(tuning.c("accentColor", fallback: settings.accent))
+                    .buttonStyle(.plain)
+                }
             }
             if let line = selectedLine, !line.episodes.isEmpty {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4),
+                let resume = resumeTarget   // 查历史较贵，整个网格只算一次
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8),
+                                         count: max(2, min(settings.episodeColumns, 6))),
                           spacing: 8) {
-                    ForEach(Array(line.episodes.enumerated()), id: \.offset) { index, episode in
-                        episodeCapsule(line: line, index: index, episode: episode)
+                    ForEach(orderedEpisodes(line), id: \.offset) { index, episode in
+                        episodeCapsule(line: line, index: index, episode: episode,
+                                       isResume: resume?.line.name == line.name && resume?.index == index)
                     }
                 }
             } else {
@@ -305,8 +317,13 @@ struct DetailView: View {
         }
     }
 
-    private func episodeCapsule(line: PlayLine, index: Int, episode: Episode) -> some View {
-        let isResume = resumeTarget.map { $0.line.name == line.name && $0.index == index } ?? false
+    private func orderedEpisodes(_ line: PlayLine) -> [(offset: Int, element: Episode)] {
+        let list = Array(line.episodes.enumerated())
+        return episodesReversed ? Array(list.reversed()) : list
+    }
+
+    private func episodeCapsule(line: PlayLine, index: Int, episode: Episode,
+                                isResume: Bool) -> some View {
         let history = store.historyEntry(for: episode.url)
         let watched = history != nil
         return Button {

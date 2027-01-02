@@ -9,6 +9,8 @@ struct LibreTVGlassApp: App {
     @StateObject private var tuning = TuningStore()
 
     init() {
+        // 加大缓存，来回滚动时海报少重复下载（AsyncImage 走 URLCache.shared）
+        URLCache.shared = URLCache(memoryCapacity: 48 << 20, diskCapacity: 256 << 20)
         // 启动首帧优先：钥匙串迁移与音频会话设置都延后到首帧之后，
         // 不堵主线程，避免进 App 时长时间白屏
         DispatchQueue.global(qos: .utility).async {

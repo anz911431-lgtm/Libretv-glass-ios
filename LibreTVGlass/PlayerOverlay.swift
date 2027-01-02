@@ -18,6 +18,7 @@ struct PlayerOverlay: View {
     var onFullscreen: () -> Void
     var onQuality: (QualityOption) -> Void
     var onBoost: (Bool) -> Void
+    var edgeInsets = EdgeInsets()
 
     private enum Panel { case volume, quality }
 
@@ -126,6 +127,7 @@ struct PlayerOverlay: View {
                     }
                 }
                 .padding(isFullscreen ? tuning.v("overlayPadFullscreen") : tuning.v("overlayPadInline"))
+                .padding(edgeInsets)
             }
         }
         .onAppear { scheduleHide() }

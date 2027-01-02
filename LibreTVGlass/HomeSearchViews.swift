@@ -519,6 +519,7 @@ struct HomeView: View {
         }
         var perSource: [[VideoItem]] = Array(repeating: [], count: sources.count)
         var firstError: String? = nil
+        var shown: [VideoItem] = []   // 本次已上屏的内容
         var lastPublish = Date.distantPast
         await withTaskGroup(of: (Int, [VideoItem], String?).self) { group in
             for (index, src) in sources.enumerated() {
@@ -544,24 +545,29 @@ struct HomeView: View {
                 // 赋值一次，避免源逐个回来时反复整表重绘卡住滚动/首帧
                 let now = Date()
                 if items.isEmpty || now.timeIntervalSince(lastPublish) > 0.5 {
-                    let merged = perSource.flatMap { $0 }.uniqued { $0.name }
-                    if !merged.isEmpty {
-                        items = sortedItems(merged)
-                        lastPublish = now
-                    }
+                    publish(perSource, into: &shown)
+                    lastPublish = now
                 }
             }
         }
         guard current == generation else { return }
-        // 收尾整表合并一次（节流期间未上屏的源结果在这里补齐）
-        let mergedAll = perSource.flatMap { $0 }.uniqued { $0.name }
-        if !mergedAll.isEmpty { items = sortedItems(mergedAll) }
-        if settings.homeSort == .sourceOrder, !items.isEmpty {
-            // 不带动画整表换序：动画重排整张网格是滚动卡顿来源之一
-            items = arrangedForHome(items)
-        }
+        // 收尾：节流期间未上屏的源结果在这里补齐
+        publish(perSource, into: &shown)
         loadedKey = key
         if items.isEmpty { errorText = firstError ?? "源站暂无数据" }
+    }
+
+    /// 「源站顺序」下已上屏的卡片保持原位，新结果只往后追加，避免加载中整表换位；
+    /// 按名称/年份排序时整表重排
+    private func publish(_ perSource: [[VideoItem]], into shown: inout [VideoItem]) {
+        let merged = perSource.flatMap { $0 }.uniqued { $0.name }
+        if settings.homeSort == .sourceOrder {
+            var seen = Set(shown.map { $0.name })
+            shown.append(contentsOf: arrangedForHome(merged.filter { seen.insert($0.name).inserted }))
+        } else {
+            shown = sortedItems(merged)
+        }
+        if !shown.isEmpty { items = shown }
     }
 
     private func loadMore() async {
@@ -678,7 +684,7 @@ struct SearchView: View {
                         EmptyStateView(icon: "antenna.radiowaves.left.and.right",
                                        title: "还没有影视源",
                                        message: "先到「我的 → 源管理」添加接口，再回来搜索。")
-                    } else if searching {
+                    } else if searching && results.isEmpty {
                         HStack(spacing: 10) {
                             ProgressView()
                             Text("正在 \(store.enabledSources.count) 个源中搜索…")
@@ -694,6 +700,14 @@ struct SearchView: View {
                                            ? "换个关键词试试。"
                                            : report.joined(separator: "\n"))
                     } else {
+                        if searching {
+                            HStack(spacing: 8) {
+                                ProgressView()
+                                Text("还在搜索其余源…")
+                                    .font(.system(size: 12 * settings.fontScale))
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
                         if !report.isEmpty {
                             Text(report.joined(separator: " · "))
                                 .font(.system(size: 12 * settings.fontScale))
@@ -842,7 +856,7 @@ struct SearchView: View {
             }
         }
         // 按相关度排序：片名越贴近搜索词越靠前
-        results = FuzzySearch.ranked(merged, query: trimmed)
+        results = FuzzySearch.ranked(merged, query: trimmed, dedupe: settings.searchDedupe)
         report = sources.indices.map { index in
             succeeded[index].map { "\(sources[index].name) \($0.count) 条" } ?? "\(sources[index].name) 失败"
         }
@@ -861,7 +875,7 @@ struct SearchView: View {
 /// （精确包含、子序列、编辑距离、共同字）。纯本地计算。
 enum FuzzySearch {
     /// 容错变体：逐个去掉一个字（多打字，如「熊能出没」→「熊出没」），
-    /// 再相邻两字换序（打反顺序）。最多 8 个，避免请求爆炸。
+    /// 再相邻两字换序（打反顺序）。最多 4 个（每个变体都要请求全部源）。
     static func variants(of query: String) -> [String] {
         let chars = Array(query)
         guard chars.count >= 3 else { return [] }
@@ -878,17 +892,18 @@ enum FuzzySearch {
             let variant = String(copy)
             if variant != query, !result.contains(variant) { result.append(variant) }
         }
-        return Array(result.prefix(8))
+        return Array(result.prefix(4))
     }
 
     /// 按相关度排序并去重合并：同名（+同年份）不同源只保留一条，
     /// 优先保留信息更全（有海报/简介/线路多）的那条；出现源数越多
     /// 说明越热门，额外加权。分数相同保持原顺序（源顺序优先）。
-    static func ranked(_ items: [VideoItem], query: String) -> [VideoItem] {
+    static func ranked(_ items: [VideoItem], query: String, dedupe: Bool) -> [VideoItem] {
         var best: [String: (offset: Int, item: VideoItem, count: Int)] = [:]
         var order: [String] = []
         for (offset, item) in items.enumerated() {
-            let key = normalized(item.name) + "|" + item.year
+            // 关掉去重时按条目 id 区分（变体重试会带回重复条目，仍需合并）
+            let key = dedupe ? normalized(item.name) + "|" + item.year : "\(item.id)"
             if let existing = best[key] {
                 let richer = richness(item) > richness(existing.item)
                 best[key] = (offset: existing.offset,

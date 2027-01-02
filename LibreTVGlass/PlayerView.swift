@@ -141,11 +141,12 @@ struct PlayerView: View {
                 if let anchor, !(player == nil && loadError != nil) {
                     playerSurfaceLayer(slot: windowGeo[anchor],
                                        windowSize: windowGeo.size,
-                                       safeTop: windowGeo.safeAreaInsets.top)
+                                       safe: windowGeo.safeAreaInsets)
                 }
             }
         }
         .statusBarHidden(isFullscreen)
+        .persistentSystemOverlays(isFullscreen ? .hidden : .automatic)
         .onChange(of: loadError) { _, error in
             if error != nil, isFullscreen {
                 withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) {
@@ -172,37 +173,44 @@ struct PlayerView: View {
     }
 
     /// 播放器表面层：小窗时贴合占位框；全屏时同一视图的帧、位置、
-    /// 旋转角在一次弹簧动画（约 0.42 秒）里一起插值到横屏全屏框，
-    /// 形成小窗自然转到横屏的平滑过程，不再是 fullScreenCover +
-    /// 系统方向请求的闪切。界面保持竖屏、内容旋转 90°，用户转
-    /// 手机即横屏观看，竖屏锁定也不受影响；影片在横屏框内按
-    /// 填充模式 letterbox。退出时反向动画回小窗位置。
+    /// 旋转角在一次弹簧动画里插值到全屏，不重建、不中断播放。
+    /// 界面还是竖屏（含竖屏锁定）时把内容旋转 90°；系统界面已经随手机
+    /// 横过来时直接铺满，不能再转一次。
     private func playerSurfaceLayer(slot: CGRect, windowSize: CGSize,
-                                    safeTop: CGFloat) -> some View {
-        let screen = UIScreen.main.bounds.size
-        let width = isFullscreen ? screen.height : slot.width
-        let height = isFullscreen ? screen.width : slot.height
+                                    safe: EdgeInsets) -> some View {
+        let full = CGSize(width: windowSize.width + safe.leading + safe.trailing,
+                          height: windowSize.height + safe.top + safe.bottom)
+        let rotate = full.height > full.width
+        let width = isFullscreen ? (rotate ? full.height : full.width) : slot.width
+        let height = isFullscreen ? (rotate ? full.width : full.height) : slot.height
         let center = isFullscreen
-            ? CGPoint(x: screen.width / 2, y: screen.height / 2 - safeTop)
+            ? CGPoint(x: full.width / 2 - safe.leading, y: full.height / 2 - safe.top)
             : CGPoint(x: slot.midX, y: slot.midY)
+        // 控制按钮要避开灵动岛和底部横条；旋转后画面左端对着屏幕顶部
+        var insets = EdgeInsets()
+        if isFullscreen {
+            insets = rotate
+                ? EdgeInsets(top: 0, leading: safe.top, bottom: 0, trailing: safe.bottom)
+                : EdgeInsets(top: 0, leading: safe.leading, bottom: safe.bottom, trailing: safe.trailing)
+        }
         return ZStack {
             if isFullscreen {
                 tuning.c("playerBackgroundColor", fallback: Color.black)
-                    .frame(width: screen.width, height: screen.height)
+                    .frame(width: full.width, height: full.height)
                     .position(center)
                     .allowsHitTesting(false)
             }
-            videoArea(windowSize: windowSize)
+            videoArea(windowSize: windowSize, insets: insets)
                 .frame(width: width, height: height)
                 .clipped()
-                .rotationEffect(.degrees(isFullscreen ? 90 : 0))
+                .rotationEffect(.degrees(isFullscreen && rotate ? 90 : 0))
                 .position(center)
         }
     }
 
     // MARK: 视频区（比例模式）
 
-    private func videoArea(windowSize: CGSize) -> some View {
+    private func videoArea(windowSize: CGSize, insets: EdgeInsets) -> some View {
         ZStack {
             tuning.c("playerBackgroundColor", fallback: Color.black)
             if let player {
@@ -235,7 +243,7 @@ struct PlayerView: View {
                         Spacer()
                     }
                 }
-                playerOverlay(player, fullscreen: isFullscreen)
+                playerOverlay(player, fullscreen: isFullscreen, insets: insets)
                 if longPressing { boostBadge }
             } else if let loadError {
                 VStack(spacing: 12) {
@@ -277,7 +285,8 @@ struct PlayerView: View {
             .saturation(settings.videoSaturation)
     }
 
-    private func playerOverlay(_ player: AVPlayer, fullscreen: Bool) -> some View {
+    private func playerOverlay(_ player: AVPlayer, fullscreen: Bool,
+                               insets: EdgeInsets) -> some View {
         PlayerOverlay(player: player,
                       isPlaying: isPlaying,
                       isFullscreen: fullscreen,
@@ -297,7 +306,8 @@ struct PlayerView: View {
                           if isPlaying {
                               self.player?.rate = Float(on ? settings.longPressRate : rate)
                           }
-                      })
+                      },
+                      edgeInsets: insets)
     }
 
     private var boostBadge: some View {

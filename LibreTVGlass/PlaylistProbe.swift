@@ -70,6 +70,7 @@ enum PlaylistProbe {
     private static func fetchText(url: URL) async -> String? {
         var request = URLRequest(url: url)
         request.timeoutInterval = 10
+        request.cachePolicy = .reloadIgnoringLocalCacheData   // 播放列表常带时效令牌
         BrowserHeaders.apply(to: &request, strategy: 0)
         guard let (data, response) = try? await URLSession.shared.prefixData(for: request, limit: maxPlaylistBytes),
               let http = response as? HTTPURLResponse,

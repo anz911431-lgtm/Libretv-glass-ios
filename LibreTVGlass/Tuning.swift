@@ -371,7 +371,7 @@ final class TuningStore: ObservableObject {
         TuningParam(key: "bgImageOffsetY", group: "背景图片", name: "背景图垂直偏移", defaultValue: 0, range: -300...300, step: 1),
         TuningParam(key: "bgGradientOverlayOpacity", group: "背景图片", name: "原渐变叠加不透明度", defaultValue: 0, range: 0...1, step: 0.01),
     ]
-    static var params: [TuningParam] { baseParams + extraParams }
+    static let params: [TuningParam] = baseParams + extraParams
 
     static let colorParams: [TuningColorParam] = [
         TuningColorParam(key: "accentColor", group: "全局颜色", name: "强调色(覆盖主题色)", defaultRGBA: [0.16, 0.55, 0.36, 1], defaultDescription: "跟随设置主题色"),
@@ -724,11 +724,19 @@ final class TuningStore: ObservableObject {
     }
 
     /// CGFloat 读取（尺寸/间距/字号）
+    // 默认值做成字典：界面每帧要读几百次，不能每次拼数组再线性查找
+    private static let numericDefaults = Dictionary(
+        params.map { ($0.key, $0.defaultValue) }, uniquingKeysWith: { first, _ in first })
+    private static let boolDefaults = Dictionary(
+        boolParams.map { ($0.key, $0.defaultValue) }, uniquingKeysWith: { first, _ in first })
+    private static let choiceDefaults = Dictionary(
+        choiceParams.map { ($0.key, $0.defaultIndex) }, uniquingKeysWith: { first, _ in first })
+
     func v(_ key: String) -> CGFloat { CGFloat(d(key)) }
     /// Double 读取（不透明度/时长/倍数）
     func d(_ key: String) -> Double {
         if let value = values[key] { return value }
-        return Self.params.first { $0.key == key }?.defaultValue ?? 0
+        return Self.numericDefaults[key] ?? 0
     }
 
     func set(_ key: String, _ value: Double) {
@@ -774,7 +782,7 @@ final class TuningStore: ObservableObject {
 
     func b(_ key: String) -> Bool {
         if let value = boolValues[key] { return value }
-        return Self.boolParams.first { $0.key == key }?.defaultValue ?? true
+        return Self.boolDefaults[key] ?? true
     }
 
     func setBool(_ key: String, _ value: Bool) {
@@ -786,7 +794,7 @@ final class TuningStore: ObservableObject {
 
     func choice(_ key: String) -> Int {
         if let value = choiceValues[key] { return value }
-        return Self.choiceParams.first { $0.key == key }?.defaultIndex ?? 0
+        return Self.choiceDefaults[key] ?? 0
     }
 
     func setChoice(_ key: String, _ value: Int) {
