@@ -96,10 +96,10 @@ struct HomeView: View {
                         }
                     }
                 }
-                .id("homeTopAnchor")
                 .padding(CGFloat(settings.pagePadding))
                 .padding(.bottom, tuning.v("homeBottomPadding"))
                 .offset(x: tuning.v("homeContentOffsetX"), y: tuning.v("homeContentOffsetY"))
+                .id("homeTopAnchor")
             }
             .homeScrollTracking { scrolled in
                 handleHomeScroll(scrolled)
@@ -130,12 +130,17 @@ struct HomeView: View {
             .animation(.spring(response: 0.38, dampingFraction: 0.78), value: showBackToTop)
             }
         }
+        .overlay(alignment: .top) {
+            Color.clear
+                .frame(height: 0)
+                .background(.ultraThinMaterial)   // 背景默认向上铺满顶部安全区
+                .allowsHitTesting(false)
+        }
         .navigationTitle("LibreTV Glass")
         .navigationBarTitleDisplayMode(.inline)
-        // 首页顶部改回原来的毛玻璃效果（不跟主题色融合）；
-        // 仅首页如此，详情页头图仍透明融合
-        .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
-        .toolbarBackground(.visible, for: .navigationBar)
+        // 毛玻璃画在首页自己的内容层上，右滑返回时跟着首页走；
+        // 若用系统导航栏背景，过渡中会盖住详情页头图
+        .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar(navBarHidden ? .hidden : .visible, for: .navigationBar)
         // 显隐动画只在状态翻转时由 applyNavBarHidden 的 withAnimation 驱动
         .toolbar {
