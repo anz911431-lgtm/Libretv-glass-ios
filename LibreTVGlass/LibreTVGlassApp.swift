@@ -224,23 +224,22 @@ struct ContentView: View {
                               controlPoint1: pt(0.92, 0.55),
                               controlPoint2: pt(0.72, 0.68))
             case .history:
-                // 带缺口的圆 + 箭头 + 时钟指针
+                // 左侧缺口的圆弧 + 左上箭头（箭头尖与弧端相接）+ 时钟指针
                 path.addArc(withCenter: pt(0.50, 0.52), radius: 0.38 * unit,
-                            startAngle: -.pi * 0.15, endAngle: .pi * 1.35,
+                            startAngle: -.pi * 0.78, endAngle: .pi * 0.78,
                             clockwise: true)
-                path.move(to: pt(0.86, 0.12))
-                path.addLine(to: pt(0.86, 0.34))
-                path.addLine(to: pt(0.64, 0.32))
+                path.move(to: pt(0.20, 0.08))
+                path.addLine(to: pt(0.21, 0.28))
+                path.addLine(to: pt(0.38, 0.20))
                 path.move(to: pt(0.50, 0.52))
                 path.addLine(to: pt(0.50, 0.34))
-                path.move(to: pt(0.50, 0.52))
                 path.addLine(to: pt(0.64, 0.60))
             case .mine:
                 // 外圈 + 空心头（圆圈）+ 空心身子（肩弧线），均无填充
-                circle(0.50, 0.50, 0.46)
-                circle(0.50, 0.38, 0.16)
-                path.addArc(withCenter: pt(0.50, 0.92), radius: 0.30 * unit,
-                            startAngle: .pi * 1.18, endAngle: .pi * 1.82,
+                circle(0.50, 0.50, 0.44)
+                circle(0.50, 0.36, 0.14)
+                path.addArc(withCenter: pt(0.50, 0.82), radius: 0.30 * unit,
+                            startAngle: .pi, endAngle: 0,
                             clockwise: true)
             }
             path.stroke()
