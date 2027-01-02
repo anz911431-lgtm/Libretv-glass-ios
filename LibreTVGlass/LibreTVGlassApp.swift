@@ -180,7 +180,13 @@ struct ContentView: View {
            let symbol = UIImage(systemName: systemSymbol,
                                 withConfiguration: UIImage.SymbolConfiguration(
                                     pointSize: max(size, 8), weight: .regular)) {
-            let image = symbol.withRenderingMode(.alwaysTemplate)
+            // 渲染成普通位图再用：直接给系统符号图，标签栏首帧会
+            // 自动套用 .fill 填充变体（收藏/我的实心，点一下才空心）
+            let format = UIGraphicsImageRendererFormat()
+            format.opaque = false
+            let rendered = UIGraphicsImageRenderer(size: symbol.size, format: format)
+                .image { _ in symbol.draw(at: .zero) }
+            let image = rendered.withRenderingMode(.alwaysTemplate)
             tabIconCache[cacheKey] = image
             return image
         }
