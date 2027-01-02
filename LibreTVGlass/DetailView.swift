@@ -80,7 +80,7 @@ struct DetailView: View {
                 // 向下渐隐融入自然背景
                 headerPoster
                     .frame(maxWidth: .infinity)
-                    .frame(height: tuning.v("detailPosterWidth") * 3.4)
+                    .frame(height: tuning.v("detailPosterWidth") * 3.0)
                     .offset(x: tuning.v("detailPosterOffsetX"), y: tuning.v("detailPosterOffsetY"))
             } else {
                 Color.clear.frame(height: 60)
@@ -151,11 +151,14 @@ struct DetailView: View {
     /// aspectRatio 即按帧拉伸），整张完整可见、不裁任何部分；
     /// 仅底部约 18% 渐隐融入自然背景
     private var headerPoster: some View {
+        GeometryReader { geo in
         AsyncImage(url: URL(string: item.posterURL)) { phase in
             switch phase {
             case .success(let image):
                 image.resizable()
                     .scaledToFill()
+                    .frame(width: geo.size.width, height: geo.size.height,
+                           alignment: .top)
             case .failure:
                 headerPlaceholder
             case .empty:
@@ -175,6 +178,7 @@ struct DetailView: View {
                 startPoint: .top, endPoint: .bottom)
         )
         .clipped()
+        }
     }
 
     private var headerPlaceholder: some View {

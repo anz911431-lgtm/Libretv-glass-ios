@@ -170,7 +170,7 @@ struct ContentView: View {
         // 除首页（门需空心，系统 house 门实心）外全部用系统空心符号：
         // person 本身就是空心头+肩，不用 person.crop.circle 的实心版
         let systemSymbol: String? = switch tab {
-        case .home: nil
+        case .home: "house"
         case .search: "magnifyingglass"
         case .favorites: "heart"
         case .history: "clock.arrow.circlepath"
